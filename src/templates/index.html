@@ -170,7 +170,7 @@
         .component-versions { display: flex; flex-direction: column; gap: 10px; margin-top: 16px; }
         .component-version-row { background: var(--q-bg); border: 1px solid var(--glass-border); border-radius: 12px; padding: 12px; font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; white-space: pre-wrap; color: var(--text-sub); }
         .component-version-row strong { display: block; font-size: 13px; color: var(--primary); margin-bottom: 5px; }
-        #appUpdateAction { margin-top: 14px; }
+        #appUpdateOffer[hidden], #appUpdateContinueRow[hidden] { display: none; }
 
         #snackbar { visibility: hidden; min-width: 280px; background: var(--glass-bg); backdrop-filter: blur(20px); border: 1px solid var(--glass-border); color: var(--text-main); font-weight: 500; font-size: 14px; text-align: center; border-radius: 12px; padding: 16px 20px; position: fixed; bottom: 30px; left: 50%; transform: translateX(-50%) translateY(30px); opacity: 0; transition: transform 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275), opacity 0.4s ease; box-shadow: 0 15px 30px rgba(0,0,0,0.3); z-index: 2000; display: flex; align-items: center; justify-content: center; gap: 12px; }
         #snackbar.show { visibility: visible; transform: translateX(-50%) translateY(0); opacity: 1; }
@@ -571,11 +571,16 @@
             <div style="background: var(--input-bg); border: 1px solid var(--glass-border); border-radius: 12px; padding: 15px; font-size: 13px; max-height: 150px; overflow-y: auto; color: var(--text-sub); margin-bottom: 20px;">
                 <div id="appUpdateNotes" style="font-family: inherit; margin: 0; white-space: normal; line-height: 1.6;"></div>
             </div>
-            <p id="appUpdateStatus" class="app-update-status" role="status" aria-live="polite"></p>
-            <progress id="appUpdateProgress" class="app-update-progress" max="100" value="0" style="display: none;"></progress>
-            <div class="feature-actions">
-                <button id="appUpdateDismiss" class="settings-action" data-message="update.later" onclick="closeAppUpdate()">Daha sonra</button>
-                <button id="appUpdateAction" class="settings-action settings-action-primary" onclick="downloadAppUpdate()">Güncelle</button>
+            <div id="appUpdateOffer" hidden>
+                <p id="appUpdateStatus" class="app-update-status" role="status" aria-live="polite"></p>
+                <progress id="appUpdateProgress" class="app-update-progress" max="100" value="0" style="display: none;"></progress>
+                <div class="feature-actions">
+                    <button id="appUpdateDismiss" class="settings-action" data-message="update.later" onclick="closeAppUpdate()">Daha sonra</button>
+                    <button id="appUpdateAction" class="settings-action settings-action-primary" onclick="downloadAppUpdate()">Güncelle</button>
+                </div>
+            </div>
+            <div id="appUpdateContinueRow" class="feature-actions" hidden>
+                <button id="appUpdateContinue" class="settings-action settings-action-primary" data-message="update.continue" onclick="closeAppUpdate()">Devam et</button>
             </div>
         </div>
     </div>
@@ -907,19 +912,19 @@
             const modal = document.getElementById('appUpdateModal');
             if (modal.style.display !== 'flex') appUpdateFocus = document.activeElement;
             showingInstalledNotes = installed;
-            document.getElementById('appUpdateTitle').textContent = appMessage(installed ? 'update.installedTitle' : 'update.offerTitle');
+            const title = document.getElementById('appUpdateTitle');
+            title.dataset.message = installed ? 'update.installedTitle' : 'update.offerTitle';
+            title.textContent = appMessage(title.dataset.message);
             document.getElementById('appUpdateVersion').textContent = version;
             renderReleaseNotes(document.getElementById('appUpdateNotes'), notes);
-            const action = document.getElementById('appUpdateAction');
-            const dismiss = document.getElementById('appUpdateDismiss');
-            action.hidden = installed;
-            dismiss.textContent = appMessage(installed ? 'update.continue' : 'update.later');
+            document.getElementById('appUpdateOffer').hidden = installed;
+            document.getElementById('appUpdateContinueRow').hidden = !installed;
             modal.style.display = 'flex';
             requestAnimationFrame(() => {
                 modal.style.opacity = '1';
                 modal.firstElementChild.style.transform = 'translateY(0)';
             });
-            (installed ? dismiss : action).focus();
+            document.getElementById(installed ? 'appUpdateContinue' : 'appUpdateAction').focus();
         }
 
         async function checkAppUpdate(manual = false) {
@@ -953,9 +958,11 @@
         }
 
         async function refreshAppUpdate() {
+            if (showingInstalledNotes) return;
             const response = await fetch('/app-update/status');
             if (!response.ok) throw new Error('Güncelleme durumu alınamadı.');
             const data = await response.json();
+            if (showingInstalledNotes) return;
             const button = document.getElementById('appUpdateAction');
             const label = document.getElementById('appUpdateStatus');
             const progress = document.getElementById('appUpdateProgress');
@@ -990,6 +997,7 @@
         }
 
         async function downloadAppUpdate() {
+            if (showingInstalledNotes) return;
             const button = document.getElementById('appUpdateAction');
             button.disabled = true;
             continueAppUpdate = true;
@@ -1006,6 +1014,7 @@
         }
 
         async function installAppUpdate() {
+            if (showingInstalledNotes) return;
             const button = document.getElementById('appUpdateAction');
             button.disabled = true;
             try {

@@ -12,7 +12,7 @@ function environment(responses) {
     const calls = [];
     const context = vm.createContext({
         document: {getElementById(id) {
-            if (!nodes.has(id)) nodes.set(id, {style: {}, textContent: '', disabled: false, focus() {}, firstElementChild: {style: {}}});
+            if (!nodes.has(id)) nodes.set(id, {style: {}, dataset: {}, textContent: '', disabled: false, focus() {}, firstElementChild: {style: {}}});
             return nodes.get(id);
         }},
         fetch: async (url, options) => {
@@ -42,6 +42,8 @@ vm.runInContext(fs.readFileSync(path.join(__dirname, '../src/static/release-note
     await vm.runInContext('checkAppUpdate(true)', e.context);
     assert.equal(e.nodes.get('appUpdateNotes').innerHTML, '<p>&lt;script&gt;bad()&lt;/script&gt;</p>');
     assert.equal(e.nodes.get('appUpdateModal').style.display, 'flex');
+    assert.equal(e.nodes.get('appUpdateOffer').hidden, false);
+    assert.equal(e.nodes.get('appUpdateContinueRow').hidden, true);
 
     e = environment([{status: 'error', message: 'offline'}]);
     await vm.runInContext('checkAppUpdate(true)', e.context);
@@ -73,7 +75,10 @@ vm.runInContext(fs.readFileSync(path.join(__dirname, '../src/static/release-note
     e = environment([available]);
     vm.runInContext('showAppUpdate("v1.1.1", "Installed release", true)', e.context);
     await vm.runInContext('checkAppUpdate()', e.context);
-    assert.equal(e.nodes.get('appUpdateAction').hidden, true);
+    await vm.runInContext('Promise.all([downloadAppUpdate(), installAppUpdate(), refreshAppUpdate()])', e.context);
+    assert.deepEqual(e.calls.map(call => call.url), ['/check-app-update']);
+    assert.equal(e.nodes.get('appUpdateOffer').hidden, true);
+    assert.equal(e.nodes.get('appUpdateContinueRow').hidden, false);
     assert.equal(e.nodes.get('appUpdateNotes').innerHTML, '<p>Installed release</p>');
     console.log('8 update UI flow checks passed');
 })().catch(error => {console.error(error); process.exitCode = 1;});
