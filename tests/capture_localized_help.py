@@ -38,7 +38,7 @@ def main():
   file_helpers.SETTINGS_FILE=str(Path(temporary)/'settings.json')
   file_helpers.LEGACY_SETTINGS_FILE=str(Path(temporary)/'legacy.json')
   file_helpers.save_settings_to_file({'welcome_seen':True})
-  app.state['current_download_path']='C:/Downloads/Video Downloader Pro'
+  app.state['current_download_path']='C:/Downloads/Vidyum'
   client=app.app.test_client(); current=['tr']; jobs=[]; errors=[]
   def serve(route):
    req=route.request; parsed=urlsplit(req.url); lang=current[0]; demo=DEMO[lang]

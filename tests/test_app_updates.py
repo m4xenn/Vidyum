@@ -14,7 +14,7 @@ sys.path.insert(0, str(ROOT / 'src'))
 from services import app_update_service as updates
 import app
 
-REPO = 'm4xenn/Video-DownloderPro'
+REPO = 'm4xenn/Vidyum'
 PAYLOAD = b'MZ' + b'test installer bytes'
 
 

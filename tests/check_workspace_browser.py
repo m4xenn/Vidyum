@@ -28,7 +28,7 @@ def main():
   from utils import file_helpers
   file_helpers.SETTINGS_FILE=str(Path(temporary)/'settings.json')
   file_helpers.LEGACY_SETTINGS_FILE=str(Path(temporary)/'legacy.json')
-  app.state['current_download_path']='C:/Downloads/Video Downloader Pro'
+  app.state['current_download_path']='C:/Downloads/Vidyum'
   client=app.app.test_client()
   errors=[]
   jobs=[]

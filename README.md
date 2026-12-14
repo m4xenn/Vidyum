@@ -1,8 +1,10 @@
-# Video Downloader Pro 🎬
+# Vidyum 🎬
 
 A Windows video and audio downloader with a redesigned blue-and-navy workspace, source-based quality selection, and a persistent download queue.
 
-[⬇️ Download the latest release](https://github.com/m4xenn/Video-DownloderPro/releases/latest) · [📋 Release notes](https://github.com/m4xenn/Video-DownloderPro/releases) · [🐛 Report an issue](https://github.com/m4xenn/Video-DownloderPro/issues)
+Vidyum was previously called Video Downloader Pro.
+
+[⬇️ Download the latest release](https://github.com/m4xenn/Vidyum/releases/latest) · [📋 Release notes](https://github.com/m4xenn/Vidyum/releases) · [🐛 Report an issue](https://github.com/m4xenn/Vidyum/issues)
 
 ## ✨ Features
 
@@ -36,7 +38,7 @@ Platform support is provided by yt-dlp. YouTube, TikTok, Instagram, and many oth
 
 ## 📦 Install on Windows
 
-1. Open the [latest release](https://github.com/m4xenn/Video-DownloderPro/releases/latest).
+1. Open the [latest release](https://github.com/m4xenn/Vidyum/releases/latest).
 2. Download **VideoDownloaderPro_Setup.exe** from **Assets**.
 3. Close any running copy of the app, run the installer, and follow the setup steps.
 4. Choose a destination folder when you open the app.
@@ -76,11 +78,11 @@ Updates are user-controlled. The app verifies the downloaded application install
 
 ## 🐛 Feedback
 
-Found a problem? [Open an issue](https://github.com/m4xenn/Video-DownloderPro/issues) with your app version, Windows version, reproduction steps, and the error message. Remove private links or personal information before sharing logs or screenshots.
+Found a problem? [Open an issue](https://github.com/m4xenn/Vidyum/issues) with your app version, Windows version, reproduction steps, and the error message. Remove private links or personal information before sharing logs or screenshots.
 
 ## 🧑‍💻 Source Code
 
-Each stable release tag contains the matching source. Browse the [documentation index](docs/README.md), [development guide](docs/development/DEVELOPMENT.md), [publishing guide](docs/development/RELEASE_PUBLISHING.md), or [1.4.8 verification](docs/releases/PUBLISHED_1.4.8.md). For normal installation, use [Releases](https://github.com/m4xenn/Video-DownloderPro/releases/latest).
+Each stable release tag contains the matching source. Browse the [documentation index](docs/README.md), [development guide](docs/development/DEVELOPMENT.md), [publishing guide](docs/development/RELEASE_PUBLISHING.md), or [1.4.8 verification](docs/releases/PUBLISHED_1.4.8.md). For normal installation, use [Releases](https://github.com/m4xenn/Vidyum/releases/latest).
 
 ## 📄 License
 

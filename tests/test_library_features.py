@@ -178,7 +178,7 @@ class FeatureTests(unittest.TestCase):
                 manager.snapshot()
             self.until(lambda: notify.call_count == 1)
             from services.ui_messages import message
-            notify.assert_called_once_with('Video Downloader Pro', message('downloads_complete'))
+            notify.assert_called_once_with('Vidyum', message('downloads_complete'))
 
     def test_success_writes_one_history_record(self):
         def worker(url,opts,path,request,*_):

@@ -42,7 +42,7 @@ def launch():
              for name in ('Desktop', 'AllUsersDesktop', 'Programs', 'AllUsersPrograms')]
     links = []
     for kind, folder in roots:
-        for path in folder.rglob('*Video Downloader Pro*.lnk'):
+        for path in folder.rglob('Vidyum.lnk'):
             shortcut = shell.CreateShortcut(str(path))
             target = Path(shortcut.TargetPath)
             if target.name.lower() == 'youtubepro.exe':

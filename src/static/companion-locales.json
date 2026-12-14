@@ -3,7 +3,7 @@
     "title": "Browser companion",
     "intro": "Use your browser to find videos that the app cannot detect. Install once; no commands or extra downloads.",
     "browser": "Choose your browser",
-    "consent": "Allow this companion to connect the selected browser to Video Downloader Pro on this computer.",
+    "consent": "Allow this companion to connect the selected browser to Vidyum on this computer.",
     "prepare": "Prepare setup",
     "steps": [
       "Prepare the companion after choosing your browser and granting permission.",
@@ -31,7 +31,7 @@
     "title": "Tarayıcı eklentisi",
     "intro": "Uygulamanın bulamadığı videoları tarayıcınla yakala. Bir kez kur; komut yazman veya ek dosya indirmen gerekmez.",
     "browser": "Tarayıcını seç",
-    "consent": "Bu eklentinin seçtiğim tarayıcıyla Video Downloader Pro arasında bu bilgisayarda yerel bağlantı kurmasına izin veriyorum.",
+    "consent": "Bu eklentinin seçtiğim tarayıcıyla Vidyum arasında bu bilgisayarda yerel bağlantı kurmasına izin veriyorum.",
     "prepare": "Kurulumu hazırla",
     "steps": [
       "Tarayıcını seç, bağlantı iznini ver ve kurulumu hazırla.",
@@ -59,7 +59,7 @@
     "title": "Browser-Erweiterung",
     "intro": "Finde Videos mit deinem Browser. Einmal einrichten, ohne Befehle oder weitere Downloads.",
     "browser": "Browser wählen",
-    "consent": "Diese Erweiterung darf den Browser lokal mit Video Downloader Pro verbinden.",
+    "consent": "Diese Erweiterung darf den Browser lokal mit Vidyum verbinden.",
     "prepare": "Einrichtung vorbereiten",
     "steps": [
       "Browser wählen, Verbindung erlauben und Einrichtung vorbereiten.",
@@ -87,7 +87,7 @@
     "title": "Extensión del navegador",
     "intro": "Encuentra vídeos con tu navegador. Configúrala una vez, sin comandos ni descargas adicionales.",
     "browser": "Elige navegador",
-    "consent": "Permito conectar este navegador con Video Downloader Pro en este equipo.",
+    "consent": "Permito conectar este navegador con Vidyum en este equipo.",
     "prepare": "Preparar instalación",
     "steps": [
       "Elige navegador, autoriza la conexión y prepara la instalación.",
@@ -115,7 +115,7 @@
     "title": "Extension du navigateur",
     "intro": "Détectez les vidéos avec votre navigateur. Une seule installation, sans commande ni téléchargement supplémentaire.",
     "browser": "Choisir le navigateur",
-    "consent": "Autoriser la connexion locale entre ce navigateur et Video Downloader Pro.",
+    "consent": "Autoriser la connexion locale entre ce navigateur et Vidyum.",
     "prepare": "Préparer l’installation",
     "steps": [
       "Choisissez le navigateur, autorisez la connexion et préparez l’installation.",
@@ -143,7 +143,7 @@
     "title": "Extensão do navegador",
     "intro": "Encontre vídeos com seu navegador. Configure uma vez, sem comandos ou downloads adicionais.",
     "browser": "Escolha o navegador",
-    "consent": "Permito conectar este navegador localmente ao Video Downloader Pro.",
+    "consent": "Permito conectar este navegador localmente ao Vidyum.",
     "prepare": "Preparar instalação",
     "steps": [
       "Escolha o navegador, autorize a conexão e prepare a instalação.",
@@ -171,7 +171,7 @@
     "title": "Расширение браузера",
     "intro": "Находите видео через браузер. Настройте один раз, без команд и дополнительных загрузок.",
     "browser": "Выберите браузер",
-    "consent": "Разрешаю локальное соединение браузера с Video Downloader Pro на этом компьютере.",
+    "consent": "Разрешаю локальное соединение браузера с Vidyum на этом компьютере.",
     "prepare": "Подготовить установку",
     "steps": [
       "Выберите браузер, разрешите соединение и подготовьте установку.",
@@ -199,7 +199,7 @@
     "title": "浏览器扩展",
     "intro": "通过浏览器查找视频。只需设置一次，无需命令或额外下载。",
     "browser": "选择浏览器",
-    "consent": "允许此扩展在本机连接浏览器和 Video Downloader Pro。",
+    "consent": "允许此扩展在本机连接浏览器和 Vidyum。",
     "prepare": "准备安装",
     "steps": [
       "选择浏览器，允许连接，然后准备安装。",
@@ -227,7 +227,7 @@
     "title": "ブラウザー拡張機能",
     "intro": "ブラウザーで動画を検出します。一度の設定だけで、コマンドや追加ダウンロードは不要です。",
     "browser": "ブラウザーを選択",
-    "consent": "この拡張機能がブラウザーと Video Downloader Pro をこのPC内で接続することを許可します。",
+    "consent": "この拡張機能がブラウザーと Vidyum をこのPC内で接続することを許可します。",
     "prepare": "インストールを準備",
     "steps": [
       "ブラウザーを選び、接続を許可して準備します。",
@@ -255,7 +255,7 @@
     "title": "ब्राउज़र एक्सटेंशन",
     "intro": "ब्राउज़र से वीडियो खोजें। एक बार सेटअप करें; कमांड या अतिरिक्त डाउनलोड की जरूरत नहीं।",
     "browser": "ब्राउज़र चुनें",
-    "consent": "इस कंप्यूटर पर ब्राउज़र और Video Downloader Pro के स्थानीय कनेक्शन की अनुमति देता हूँ।",
+    "consent": "इस कंप्यूटर पर ब्राउज़र और Vidyum के स्थानीय कनेक्शन की अनुमति देता हूँ।",
     "prepare": "सेटअप तैयार करें",
     "steps": [
       "ब्राउज़र चुनें, कनेक्शन की अनुमति दें और सेटअप तैयार करें।",

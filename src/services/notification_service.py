@@ -59,18 +59,18 @@ def _notify(title, message):
         wc.lpfnWndProc = wndproc
         win32gui.RegisterClass(wc)
         registered = True
-        hwnd = win32gui.CreateWindow(classname, 'Video Downloader Pro', win32con.WS_OVERLAPPED,
+        hwnd = win32gui.CreateWindow(classname, 'Vidyum', win32con.WS_OVERLAPPED,
                                      0, 0, 0, 0, 0, 0, hinst, None)
         hicon = win32gui.LoadImage(0, str(notification_icon_path()), win32con.IMAGE_ICON,
                                   32, 32, win32con.LR_LOADFROMFILE)
         flags = win32gui.NIF_ICON | win32gui.NIF_MESSAGE | win32gui.NIF_TIP
         callback = win32con.WM_USER + 20
         win32gui.Shell_NotifyIcon(win32gui.NIM_ADD,
-                                 (hwnd, 0, flags, callback, hicon, 'Video Downloader Pro'))
+                                 (hwnd, 0, flags, callback, hicon, 'Vidyum'))
         added = True
         # NIIF_USER uses our hIcon instead of the standard information/warning icon.
         win32gui.Shell_NotifyIcon(win32gui.NIM_MODIFY,
-            (hwnd, 0, win32gui.NIF_INFO, callback, hicon, 'Video Downloader Pro',
+            (hwnd, 0, win32gui.NIF_INFO, callback, hicon, 'Vidyum',
              str(message)[:255], 6000, str(title)[:63], 0x04))
 
         def request_close():

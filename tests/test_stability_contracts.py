@@ -68,6 +68,17 @@ class StabilityContracts(unittest.TestCase):
    with self.subTest(key=key),self.assertRaises(QualityMismatch):self.quality(dict(actual,**{key:value}),info)
  def test_unknown_source_still_enforces_requested_height_cap(self):
   with self.assertRaises(QualityMismatch):self.quality({'height':1080},{},{'format':'video','quality':'720p'})
+ def test_tiktok_dimensions_allow_rounding_but_still_verify_quality(self):
+  info={'extractor_key':'TikTok','vcodec':'h265','width':720,'height':824,'fps':30}
+  actual={'codec_name':'hevc','width':718,'height':822,'r_frame_rate':'30/1'}
+  result=self.quality(actual,info)
+  self.assertEqual((result['actual']['width'],result['actual']['height']),(718,822))
+  self.assertEqual(set(result['verified_fields']),{'width','height','codec','fps'})
+  for difference in ({'width':717},{'height':720},{'codec_name':'h264'},{'r_frame_rate':'24/1'}):
+   with self.subTest(difference=difference),self.assertRaises(QualityMismatch):
+    self.quality(dict(actual,**difference),info)
+  with self.assertRaises(QualityMismatch):self.quality(actual,dict(info,extractor_key='Youtube'))
+  with self.assertRaises(QualityMismatch):self.quality(actual,info,{'format':'video','quality':'720p'})
  def test_incompatible_mp4_requires_explicit_mkv_instead_of_reencoding(self):
   with self.assertRaises(ContainerIncompatible):validate_container({'vcodec':'vp8'},{'format':'video'})
   validate_container({'vcodec':'vp8'},{'format':'video','video_container':'mkv'})

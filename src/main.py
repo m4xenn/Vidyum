@@ -46,7 +46,7 @@ def _start_window():
     threading.Thread(target=_preload_media, daemon=True, name='media-preload').start()
     # Uygulama başlığını ve başlangıç sayfası özelliklerini ayarlıyoruz
     window = webview.create_window(
-        'Video Downloader Pro',
+        'Vidyum',
         app, 
         width=900, 
         height=750, 

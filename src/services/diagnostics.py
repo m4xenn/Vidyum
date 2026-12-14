@@ -134,7 +134,7 @@ class Diagnostics:
         except (OSError, sqlite3.Error):
             self.available = False
         # Construct export from explicit fields and fixed messages only.
-        lines = ['Video Downloader Pro — diagnostic report (UTC)',
+        lines = ['Vidyum — diagnostic report (UTC)',
                  'URLs, titles, cookies, headers and local file paths are excluded.']
         try:
             from antigravity_config import CURRENT_VERSION

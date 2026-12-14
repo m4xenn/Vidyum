@@ -1,6 +1,6 @@
 # Publishing a release
 
-Repository: https://github.com/m4xenn/Video-DownloderPro
+Repository: https://github.com/m4xenn/Vidyum
 
 ## Prepare
 

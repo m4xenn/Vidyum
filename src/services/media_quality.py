@@ -76,9 +76,17 @@ def verify_quality(path,bin_dir,info,options):
     def mismatch():return QualityMismatch(expected,facts)
     if cap and (not actual.get('height') or actual['height']>cap):raise mismatch()
     verified=[]
-    for key in ('width','height'):
+    dimensions=('width','height')
+    # TikTok's web formats can infer dimensions from a resolution label and
+    # page aspect ratio. Allow minor rounding only when both sides are known.
+    tiktok_rounding=info.get('extractor_key')=='TikTok' and all(
+        key in expected and type(actual.get(key)) is int and actual[key]>0
+        and abs(actual[key]-expected[key])<=min(2,expected[key]*0.005)
+        for key in dimensions
+    )
+    for key in dimensions:
         if key in expected:
-            if actual.get(key)!=expected[key]:raise mismatch()
+            if actual.get(key)!=expected[key] and not tiktok_rounding:raise mismatch()
             verified.append(key)
     if expected.get('codec'):
         if actual.get('codec_name')!=expected['codec']:raise mismatch()

@@ -25,7 +25,7 @@ class SingleInstance:
 
     def acquire(self):
         if os.name != 'nt':
-            raise OSError('Video Downloader Pro desktop requires Windows.')
+            raise OSError('Vidyum desktop requires Windows.')
         kernel = ctypes.WinDLL('kernel32', use_last_error=True)
         kernel.CreateMutexW.argtypes = [ctypes.c_void_p, ctypes.c_bool, ctypes.c_wchar_p]
         kernel.CreateMutexW.restype = ctypes.c_void_p
@@ -49,7 +49,7 @@ class SingleInstance:
 
 
 def native_notice(message, error=False):
-    ctypes.windll.user32.MessageBoxW(None, message, 'Video Downloader Pro', 0x10 if error else 0x40)
+    ctypes.windll.user32.MessageBoxW(None, message, 'Vidyum', 0x10 if error else 0x40)
 
 
 class ShutdownController:

@@ -103,7 +103,7 @@ class AuditTests(unittest.TestCase):
 
     def test_page_uses_product_name(self):
         title = re.search(r'<title>(.*?)</title>', self.client.get('/').get_data(as_text=True)).group(1)
-        self.assertEqual(title, 'Video Downloader Pro')
+        self.assertEqual(title, 'Vidyum')
 
 
 if __name__ == '__main__':

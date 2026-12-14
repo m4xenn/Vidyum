@@ -23,7 +23,7 @@ with tempfile.TemporaryDirectory(prefix='package-smoke-', dir=root / 'build') as
                     try:
                         with urllib.request.urlopen('http://127.0.0.1:' + str(conn.laddr.port) + '/', timeout=2) as response:
                             html = response.read().decode('utf-8')
-                        if 'Video Downloader Pro' in html and version in html:
+                        if '<title>Vidyum</title>' in html and version in html:
                             result = {'status': 'passed', 'checks': ['packaged process running', 'local HTTP UI served', 'bundled version '+version+' rendered'], 'limits': 'No visual UI or installer upgrade verification.'}
                             break
                     except (OSError, UnicodeError):

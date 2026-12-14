@@ -16,7 +16,7 @@ else:
 RESOURCE_DIR = getattr(sys, '_MEIPASS', os.path.dirname(os.path.abspath(__file__)))
 with open(os.path.join(RESOURCE_DIR, 'version.json'), encoding='utf-8') as version_file:
     CURRENT_VERSION = 'v' + json.load(version_file)['version']
-GITHUB_REPO = "m4xenn/Video-DownloderPro"
+GITHUB_REPO = "m4xenn/Vidyum"
 CONCURRENT_FRAGMENT_DOWNLOADS = 5
 AUDIO_PREFERRED_QUALITY = "192"
 DEFAULT_CONCURRENT_DOWNLOADS = 3

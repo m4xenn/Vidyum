@@ -12,7 +12,7 @@ try:
     )
 except ImportError:
     CURRENT_VERSION = "v1.0.0"
-    GITHUB_REPO = "m4xenn/Video-DownloderPro"
+    GITHUB_REPO = "m4xenn/Vidyum"
     CONCURRENT_FRAGMENT_DOWNLOADS = 5
     AUDIO_PREFERRED_QUALITY = "192"
     DEFAULT_CONCURRENT_DOWNLOADS = 3

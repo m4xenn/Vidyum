@@ -37,7 +37,7 @@ function updateStudioTexts() {
     document.getElementById('emptyTitle').textContent = quiet[2];
     document.getElementById('emptyDescription').textContent = quiet[3];
     document.getElementById('historyLinkLabel').textContent = quiet[4];
-    document.getElementById('platformFootnote').textContent = 'Video Downloader Pro · MP4 / MP3 / WAV / M4A / Opus';
+    document.getElementById('platformFootnote').textContent = 'Vidyum · MP4 / MP3 / WAV / M4A / Opus';
     document.querySelector('#studioFootnote span').textContent = copy[12];
     document.documentElement.lang = currentLang;
     if(typeof updateSiteInspectionTexts === 'function') updateSiteInspectionTexts();

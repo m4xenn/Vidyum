@@ -42,7 +42,7 @@ def build_fixture(version,source):
     text=text.replace("'Studio Downloader'","'"+IDENTITY+"'")
     text=text.replace('PrivilegesRequired=admin','PrivilegesRequired=lowest')
     text=text.replace('DefaultDirName={autopf}\\Studio Downloader','DefaultDirName='+str(INSTALL))
-    text=text.replace('DefaultGroupName=Video Downloader Pro','DefaultGroupName='+IDENTITY)
+    text=text.replace('DefaultGroupName=Vidyum','DefaultGroupName='+IDENTITY)
     text=text.replace('OutputDir={#ProjectRoot}\\releases\\v{#MyAppVersion}','OutputDir='+str(BASE/'packages'/version))
     text=text.replace('SetupMutex=VideoDownloaderProSetup','SetupMutex='+IDENTITY)
     text=text.replace('Source: "{#ProjectRoot}\\dist\\YoutubePro\\*"','Source: "'+str(source/'*')+'"')
@@ -91,7 +91,7 @@ def launch():
                     url='http://127.0.0.1:'+str(conn.laddr.port)
                     try:
                         with urllib.request.urlopen(url+'/',timeout=2) as response:html=response.read().decode()
-                        if 'Video Downloader Pro' in html:return proc,url,html
+                        if '<title>Vidyum</title>' in html or '<title>Video Downloader Pro</title>' in html:return proc,url,html
                     except OSError:pass
             time.sleep(.25)
         raise RuntimeError('Installed application did not serve UI')

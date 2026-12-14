@@ -609,7 +609,7 @@ class DownloadManager:
                 notify = True
         if notify:
             from services.ui_messages import message
-            show_notification('Video Downloader Pro', message('downloads_complete'))
+            show_notification('Vidyum', message('downloads_complete'))
 
     def _expand(self, job):
         from yt_dlp import YoutubeDL

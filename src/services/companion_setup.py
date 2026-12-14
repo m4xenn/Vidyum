@@ -73,7 +73,7 @@ def prepare(browser,consent):
   previous=json.loads(host.read_text(encoding='utf-8'))
   if previous.get('name')!=HOST_NAME:raise ValueError('manifest_conflict')
   origins.update(o for o in previous.get('allowed_origins',[]) if isinstance(o,str) and re.fullmatch(r'chrome-extension://[a-p]{32}/',o))
- data={'name':HOST_NAME,'description':'Video Downloader Pro companion','path':str(target),'type':'stdio','allowed_origins':sorted(origins)}
+ data={'name':HOST_NAME,'description':'Vidyum companion','path':str(target),'type':'stdio','allowed_origins':sorted(origins)}
  temporary=host.with_suffix('.new');temporary.write_text(json.dumps(data,indent=2),encoding='utf-8');os.replace(temporary,host)
  import winreg
  with winreg.CreateKey(winreg.HKEY_CURRENT_USER,registry_path(browser)) as key:winreg.SetValueEx(key,'',0,winreg.REG_SZ,str(host))

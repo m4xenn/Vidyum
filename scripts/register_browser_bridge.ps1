@@ -26,7 +26,7 @@ if (Test-Path -LiteralPath $manifestPath) {
     if ($existing.name -ne $hostName) { throw 'Existing native host manifest has an unexpected identity.' }
     $origins += @($existing.allowed_origins | Where-Object { $_ -match '^chrome-extension://[a-p]{32}/$' })
 }
-$manifestJson = @{ name=$hostName; description='Video Downloader Pro companion'; path=(Join-Path $targetDir 'VDPBrowserBridge.exe'); type='stdio'; allowed_origins=@($origins | Select-Object -Unique) } | ConvertTo-Json
+$manifestJson = @{ name=$hostName; description='Vidyum companion'; path=(Join-Path $targetDir 'VDPBrowserBridge.exe'); type='stdio'; allowed_origins=@($origins | Select-Object -Unique) } | ConvertTo-Json
 [System.IO.File]::WriteAllText($manifestPath, $manifestJson, [System.Text.UTF8Encoding]::new($false))
 foreach ($key in $keys) { New-Item -Path $key -Force | Out-Null; Set-Item -LiteralPath $key -Value $manifestPath }
 Write-Output 'Registered for this Windows user only. Restart the extension connection with the app open.'

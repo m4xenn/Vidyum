@@ -108,7 +108,7 @@ class SiteBrowser:
         url=session['url']
         discovery=session.get('discovery',False)
         player_url=session['target'] if discovery or session['target']!=url else None
-        window = webview.create_window('Video Downloader Pro · '+(urlsplit(player_url or url).hostname or ''), html='<html><body></body></html>',
+        window = webview.create_window('Vidyum · '+(urlsplit(player_url or url).hostname or ''), html='<html><body></body></html>',
             hidden=not visible, focus=visible, width=1000, height=760, js_api=None)
         session['window'] = window
         window.events.loaded += lambda: session['loaded'].set() if session.get('window') is window else None

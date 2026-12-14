@@ -4,7 +4,7 @@
   "tr": {
     "intro": "Uygulamaya video bağlantısını ekleyin.",
     "empty": "Bekleyen bağlantı yok.",
-    "disconnected": "Uygulamayla bağlantı bekleniyor. Video Downloader Pro’yu açık tutun.",
+    "disconnected": "Uygulamayla bağlantı bekleniyor. Vidyum’u açık tutun.",
     "connectError": "Eklenti bağlantısı kurulamadı.",
     "open": "Videoyu aç",
     "hint": "Ana yayın varsa onu seçin; kaliteler uygulamada listelenir.",
@@ -29,7 +29,7 @@
   "en": {
     "intro": "Paste the video link in the app.",
     "empty": "No pending link.",
-    "disconnected": "Waiting for the app connection. Keep Video Downloader Pro open.",
+    "disconnected": "Waiting for the app connection. Keep Vidyum open.",
     "connectError": "Could not connect to the companion.",
     "open": "Open video",
     "hint": "Choose the main stream when available; qualities are listed in the app.",
@@ -54,7 +54,7 @@
   "fr": {
     "intro": "Collez le lien de la vidéo dans l’application.",
     "empty": "Aucun lien en attente.",
-    "disconnected": "En attente de connexion. Gardez Video Downloader Pro ouvert.",
+    "disconnected": "En attente de connexion. Gardez Vidyum ouvert.",
     "connectError": "Connexion à l’extension impossible.",
     "open": "Ouvrir la vidéo",
     "hint": "Choisissez le flux principal si disponible ; les qualités sont proposées dans l’application.",
@@ -79,7 +79,7 @@
   "de": {
     "intro": "Videolink in der App einfügen.",
     "empty": "Kein ausstehender Link.",
-    "disconnected": "Warte auf die Verbindung. Video Downloader Pro geöffnet lassen.",
+    "disconnected": "Warte auf die Verbindung. Vidyum geöffnet lassen.",
     "connectError": "Verbindung zur Erweiterung fehlgeschlagen.",
     "open": "Video öffnen",
     "hint": "Wenn verfügbar den Hauptstream wählen; die Qualitäten werden in der App angezeigt.",
@@ -104,7 +104,7 @@
   "es": {
     "intro": "Pega el enlace del vídeo en la aplicación.",
     "empty": "No hay enlaces pendientes.",
-    "disconnected": "Esperando conexión. Mantén Video Downloader Pro abierto.",
+    "disconnected": "Esperando conexión. Mantén Vidyum abierto.",
     "connectError": "No se pudo conectar con la extensión.",
     "open": "Abrir vídeo",
     "hint": "Elige la emisión principal si está disponible; las calidades aparecen en la aplicación.",
@@ -129,7 +129,7 @@
   "pt": {
     "intro": "Cole o link do vídeo no aplicativo.",
     "empty": "Nenhum link pendente.",
-    "disconnected": "Aguardando conexão. Mantenha Video Downloader Pro aberto.",
+    "disconnected": "Aguardando conexão. Mantenha Vidyum aberto.",
     "connectError": "Não foi possível conectar à extensão.",
     "open": "Abrir vídeo",
     "hint": "Escolha a transmissão principal quando disponível; as qualidades aparecem no aplicativo.",
@@ -154,7 +154,7 @@
   "ru": {
     "intro": "Вставьте ссылку на видео в приложение.",
     "empty": "Нет ожидающих ссылок.",
-    "disconnected": "Ожидание подключения. Оставьте Video Downloader Pro открытым.",
+    "disconnected": "Ожидание подключения. Оставьте Vidyum открытым.",
     "connectError": "Не удалось подключиться к расширению.",
     "open": "Открыть видео",
     "hint": "Выберите основной поток, если он доступен; качество выбирается в приложении.",
@@ -179,7 +179,7 @@
   "zh": {
     "intro": "请在应用中粘贴视频链接。",
     "empty": "没有等待处理的链接。",
-    "disconnected": "正在等待连接，请保持 Video Downloader Pro 打开。",
+    "disconnected": "正在等待连接，请保持 Vidyum 打开。",
     "connectError": "无法连接扩展程序。",
     "open": "打开视频",
     "hint": "如有主视频流，请选择它；画质在应用中选择。",
@@ -204,7 +204,7 @@
   "ja": {
     "intro": "アプリに動画リンクを貼り付けてください。",
     "empty": "待機中のリンクはありません。",
-    "disconnected": "接続を待っています。Video Downloader Pro を開いたままにしてください。",
+    "disconnected": "接続を待っています。Vidyum を開いたままにしてください。",
     "connectError": "拡張機能に接続できませんでした。",
     "open": "動画を開く",
     "hint": "メイン配信があれば選択してください。画質はアプリで選べます。",
@@ -229,7 +229,7 @@
   "hi": {
     "intro": "वीडियो लिंक ऐप में पेस्ट करें।",
     "empty": "कोई लिंक लंबित नहीं है।",
-    "disconnected": "कनेक्शन की प्रतीक्षा है। Video Downloader Pro खुला रखें।",
+    "disconnected": "कनेक्शन की प्रतीक्षा है। Vidyum खुला रखें।",
     "connectError": "एक्सटेंशन से कनेक्ट नहीं हो सका।",
     "open": "वीडियो खोलें",
     "hint": "उपलब्ध हो तो मुख्य स्ट्रीम चुनें; गुणवत्ता ऐप में चुन सकते हैं।",

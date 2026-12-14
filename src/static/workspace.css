@@ -311,7 +311,7 @@ body {--workspace-inset:28px;height:100dvh;min-height:0;overflow:hidden;box-sizi
 /* Fill the New page with useful working space, keeping the outer shell fixed. */
 @media (min-width:721px) {
  .workspace-content[data-view=new] .studio-layout {align-content:stretch;grid-template-rows:minmax(min-content,1fr);}
- .workspace-content[data-view=new] .download-studio {align-self:start;}
+ .workspace-content[data-view=new] .download-studio > .download-btn {margin-block-start:auto;}
  .workspace-content[data-view=new] .queue-panel {display:flex;flex-direction:column;}
  .workspace-content[data-view=new] .queue-empty {flex:1;min-height:200px;justify-content:center;}
  .workspace-content[data-view=new] .queue-history-link {margin-top:auto;}

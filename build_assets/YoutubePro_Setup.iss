@@ -9,11 +9,12 @@
 [Setup]
 ; Preserve the identity of the original Studio Downloader installer.
 AppId=Studio Downloader
-AppName=Video Downloader Pro
+AppName=Vidyum
 AppVersion={#MyAppVersion}
 AppPublisher=Salih
 DefaultDirName={autopf}\Studio Downloader
-DefaultGroupName=Video Downloader Pro
+DefaultGroupName=Vidyum
+UsePreviousGroup=no
 OutputDir={#ProjectRoot}\releases\v{#MyAppVersion}
 OutputBaseFilename=VideoDownloaderPro_Setup
 Compression=lzma2
@@ -32,15 +33,21 @@ ArchitecturesAllowed=x64compatible
 Source: "{#ProjectRoot}\dist\YoutubePro\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{group}\Video Downloader Pro"; Filename: "{app}\YoutubePro.exe"
-Name: "{group}\Video Downloader Pro Kaldır"; Filename: "{uninstallexe}"
-Name: "{autodesktop}\Video Downloader Pro"; Filename: "{app}\YoutubePro.exe"; Tasks: desktopicon
+Name: "{group}\Vidyum"; Filename: "{app}\YoutubePro.exe"
+Name: "{group}\Vidyum Kaldır"; Filename: "{uninstallexe}"
+Name: "{autodesktop}\Vidyum"; Filename: "{app}\YoutubePro.exe"; Tasks: desktopicon
+
+[InstallDelete]
+Type: files; Name: "{autoprograms}\Video Downloader Pro\Video Downloader Pro.lnk"
+Type: files; Name: "{autoprograms}\Video Downloader Pro\Video Downloader Pro Kaldır.lnk"
+Type: files; Name: "{autodesktop}\Video Downloader Pro.lnk"
+Type: dirifempty; Name: "{autoprograms}\Video Downloader Pro"
 
 [Tasks]
 Name: "desktopicon"; Description: "Masaüstüne kısayol oluştur"; GroupDescription: "Ek Kısayollar:"
 
 [Run]
-Filename: "{app}\YoutubePro.exe"; Description: "Video Downloader Pro'yu başlat"; Flags: nowait postinstall skipifsilent runasoriginaluser
+Filename: "{app}\YoutubePro.exe"; Description: "Vidyum'u başlat"; Flags: nowait postinstall skipifsilent runasoriginaluser
 
 [Code]
 procedure CheckInstalledVersion(RootKey: Integer; const AppKey: String;
@@ -90,14 +97,14 @@ begin
     Comparison := ComparePackedVersion(InstalledVersion, SetupVersion);
     if Comparison = 0 then
     begin
-      SuppressibleMsgBox('Video Downloader Pro zaten yüklü.' + #13#10 +
+      SuppressibleMsgBox('Vidyum zaten yüklü.' + #13#10 +
         'Yüklü sürüm: ' + InstalledVersionText + #13#10 +
         'Aynı sürümü tekrar kurmanıza gerek yok.', mbInformation, MB_OK, IDOK);
       Exit;
     end;
     if Comparison > 0 then
     begin
-      SuppressibleMsgBox('Video Downloader Pro uygulamasının daha yeni bir sürümü zaten yüklü.' + #13#10 +
+      SuppressibleMsgBox('Vidyum uygulamasının daha yeni bir sürümü zaten yüklü.' + #13#10 +
         'Yüklü sürüm: ' + InstalledVersionText + #13#10 +
         'Bu eski kurulum paketiyle devam edilemez.', mbInformation, MB_OK, IDOK);
       Exit;
