@@ -82,7 +82,7 @@ Found a problem? [Open an issue](https://github.com/m4xenn/Vidyum/issues) with y
 
 ## 🧑‍💻 Source Code
 
-Each stable release tag contains the matching source. Browse the [documentation index](docs/README.md), [development guide](docs/development/DEVELOPMENT.md), [publishing guide](docs/development/RELEASE_PUBLISHING.md), or [1.4.10 verification](docs/releases/PUBLISHED_1.4.10.md). For normal installation, use [Releases](https://github.com/m4xenn/Vidyum/releases/latest).
+Each stable release tag contains the matching source. Browse the [documentation index](docs/README.md), [development guide](docs/development/DEVELOPMENT.md), [publishing guide](docs/development/RELEASE_PUBLISHING.md), or [1.4.11 verification](docs/releases/PUBLISHED_1.4.11.md). For normal installation, use [Releases](https://github.com/m4xenn/Vidyum/releases/latest).
 
 ## 📄 License
 
