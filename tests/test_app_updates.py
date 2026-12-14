@@ -148,6 +148,39 @@ class DownloadTests(unittest.TestCase):
                 self.updater.launch()
             process.assert_called_once_with(str(self.updater._installer), 'open', '/SP- /NORESTART', str(self.updater._installer.parent))
 
+    def test_notes_match_only_the_running_version_and_acknowledge(self):
+        updates.write_update_json(self.updater.notes_path, {'version': 'v1.2.0', 'release_notes': 'Installed changes'})
+        self.assertIsNone(self.updater.installed_notes())
+        self.updater.current_version = '1.2.0'
+        self.assertEqual(self.updater.installed_notes()['release_notes'], 'Installed changes')
+        self.updater.acknowledge_notes()
+        self.assertIsNone(self.updater.installed_notes())
+
+    def test_background_skips_open_window_and_disabled_schedule(self):
+        plan = Path(self.temp.name) / 'plan.json'
+        with patch.object(updates, 'installed_scope', return_value='user'), \
+                patch('services.app_lifecycle.SingleInstance') as guard, patch.object(self.updater, '_download') as download:
+            guard.return_value.acquire.return_value = False
+            self.updater.prepare_background(plan)
+            self.updater.set_background_enabled(False)
+            guard.return_value.acquire.return_value = True
+            self.updater.prepare_background(plan)
+            download.assert_not_called()
+            self.assertFalse(plan.exists())
+
+    def test_background_download_stages_verified_installer_and_notes(self):
+        plan = Path(self.temp.name) / 'plan.json'
+        self.info['release_notes'] = 'Yeni sürüm'
+        with patch.object(updates, 'installed_scope', return_value='user'), patch('services.app_lifecycle.SingleInstance'), \
+                patch.object(updates, 'check_app_update', return_value=self.info), \
+                patch.object(updates.urllib.request, 'urlopen', return_value=io.BytesIO(PAYLOAD)):
+            self.updater.prepare_background(plan)
+        prepared = json.loads(plan.read_text(encoding='utf-8'))
+        self.assertEqual(Path(prepared['installer']).read_bytes(), PAYLOAD)
+        self.assertEqual(prepared['sha256'], self.info['sha256'])
+        self.assertEqual(json.loads(Path(prepared['staged_notes']).read_text(encoding='utf-8'))['release_notes'], 'Yeni sürüm')
+        self.assertFalse(self.updater.notes_path.exists())
+
 
 class UpdateRouteTests(unittest.TestCase):
     def setUp(self):

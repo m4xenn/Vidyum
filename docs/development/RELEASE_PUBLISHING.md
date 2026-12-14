@@ -11,8 +11,8 @@ Repository: https://github.com/m4xenn/Vidyum
 3. Build with `python scripts/build_release.py --version X.Y.Z`. The build creates
    the full `dist/YoutubePro/` directory and an Inno Setup installer under
    `releases/vX.Y.Z/`, plus `SHA256SUMS.txt` and `release-info.json`.
-4. Test the packaged executable, installation and upgrade. Preserve the legacy
-   installer identity so existing installations are upgraded rather than duplicated.
+4. Test the packaged executable, installation and upgrade. Preserve the installer
+   identity. Test both a current-user install and the legacy all-users transition.
 5. Commit the corresponding source. Create the release tag from that exact commit.
    Check that user profiles, cookies, local logs and generated media are not staged.
 
@@ -40,6 +40,25 @@ distribution and update channel; no repository credentials belong in the app.
 
 Application updates and yt-dlp/FFmpeg component updates are independent.
 SHA-256 checks integrity; the project does not currently add a publisher signature.
+
+## Background application updates
+
+The Vidyum window checks GitHub when it opens and every five minutes while it
+is open. A current-user Windows installation registers a limited-privilege
+task at logon and every 30 minutes. The task skips an open app and checks the
+installer's GitHub asset digest and size before applying an update. On the next
+successful launch, the release notes are displayed until acknowledged.
+The automatic install option is in Settings, under the Vidyum update card.
+
+Clean installations default to current-user mode. When v1.4.9 launches a
+new installer from its update cache, setup installs for the current user,
+registers the task, and reopens Vidyum. The previous installation stays in
+place until the new one is ready. For the legacy default Program Files
+installation, Windows can request one-time approval to run its uninstaller.
+If approval is declined or the old installation is in a custom location,
+the current-user installation can still receive silent updates. The old
+installation stays available. The app data in the profile survives the
+transition. The `/ALLUSERS` option keeps the existing machine-wide mode.
 
 ## 1.2.14 acceptance
 

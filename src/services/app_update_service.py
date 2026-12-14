@@ -5,7 +5,9 @@ import json
 import os
 from pathlib import Path
 import re
+import subprocess
 import sys
+import tempfile
 import threading
 import urllib.error
 import urllib.parse
@@ -15,6 +17,37 @@ from packaging.version import Version, InvalidVersion
 
 INSTALLER_NAME = 'VideoDownloaderPro_Setup.exe'
 MAX_INSTALLER_BYTES = 512 * 1024 * 1024
+
+
+def installed_scope():
+    if sys.platform != 'win32' or not getattr(sys, 'frozen', False):
+        return None
+    import winreg
+    uninstall = r'Software\Microsoft\Windows\CurrentVersion\Uninstall\Studio Downloader_is1'
+    for hive, scope in ((winreg.HKEY_CURRENT_USER, 'user'), (winreg.HKEY_LOCAL_MACHINE, 'machine')):
+        for view in (winreg.KEY_WOW64_32KEY, winreg.KEY_WOW64_64KEY):
+            try:
+                with winreg.OpenKey(hive, uninstall, 0, winreg.KEY_READ | view) as key:
+                    location, _ = winreg.QueryValueEx(key, 'InstallLocation')
+                if Path(location).resolve() == Path(sys.executable).resolve().parent:
+                    return scope
+            except OSError:
+                continue
+    return None
+
+
+def write_update_json(path, values):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(mode='w', dir=path.parent, encoding='utf-8', delete=False) as output:
+        temporary = Path(output.name)
+        try:
+            json.dump(values, output, ensure_ascii=False)
+            output.close()
+            os.replace(temporary, path)
+        finally:
+            if temporary.exists():
+                output.close()
+                temporary.unlink(missing_ok=True)
 
 
 def _request(url):
@@ -78,6 +111,36 @@ class AppUpdater:
         self._release = None
         self._installer = None
 
+    @property
+    def notes_path(self):
+        return self.cache_dir / 'installed-update.json'
+
+    @property
+    def disabled_path(self):
+        return self.cache_dir / 'background-disabled'
+
+    def installed_notes(self):
+        try:
+            notes = json.loads(self.notes_path.read_text(encoding='utf-8'))
+            if (Version(notes['version']) == Version(self.current_version)
+                    and not notes.get('seen') and isinstance(notes.get('release_notes'), str)):
+                return notes
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            pass
+        return None
+
+    def acknowledge_notes(self):
+        notes = self.installed_notes()
+        if notes:
+            write_update_json(self.notes_path, dict(notes, seen=True))
+
+    def set_background_enabled(self, enabled):
+        if enabled:
+            self.disabled_path.unlink(missing_ok=True)
+        else:
+            self.cache_dir.mkdir(parents=True, exist_ok=True)
+            self.disabled_path.touch()
+
     def snapshot(self):
         with self.lock:
             return copy.deepcopy(self._state)
@@ -106,7 +169,8 @@ class AppUpdater:
             release_dir = self.cache_dir / release["sha256"]
             release_dir.mkdir(parents=True, exist_ok=True)
             destination = release_dir / INSTALLER_NAME
-            part = destination.with_suffix('.part')
+            with tempfile.NamedTemporaryFile(dir=release_dir, suffix='.part', delete=False) as temporary:
+                part = Path(temporary.name)
             self._set(status='downloading', percent=0)
             digest = hashlib.sha256()
             downloaded = 0
@@ -138,6 +202,27 @@ class AppUpdater:
             if part and part.exists():
                 part.unlink(missing_ok=True)
 
+    def _notes(self):
+        return {'version': self._release['latest_version'], 'release_notes': self._release.get('release_notes', '')}
+
+    def _installation_plan(self):
+        staged_notes = self._installer.parent / 'release-notes.json'
+        write_update_json(staged_notes, self._notes())
+        return {'installer': str(self._installer), 'sha256': self._release['sha256'], 'parent': os.getpid(),
+                'notes': str(self.notes_path), 'staged_notes': str(staged_notes), 'disabled': str(self.disabled_path)}
+
+    def prepare_background(self, plan_path):
+        from services.app_lifecycle import SingleInstance
+        if installed_scope() != 'user' or self.disabled_path.exists():
+            return
+        instance = SingleInstance()
+        if not instance.acquire():
+            return
+        instance.close()
+        self._download()
+        if self._installer and not self.disabled_path.exists():
+            write_update_json(Path(plan_path), self._installation_plan())
+
     def launch(self):
         with self.lock:
             if not getattr(sys, 'frozen', False) or sys.platform != 'win32':
@@ -148,7 +233,15 @@ class AppUpdater:
             if hashlib.sha256(self._installer.read_bytes()).hexdigest() != self._release['sha256']:
                 self._set(status='error', message='Kurulum dosyası değişmiş; tekrar indirin.')
                 raise ValueError(self._state['message'])
-            # ShellExecute handles the installer's UAC elevation prompt. CreateProcess
-            # (subprocess.Popen) would fail with WinError 740 for an admin installer.
-            os.startfile(str(self._installer), 'open', '/SP- /NORESTART', str(self._installer.parent))
+            scope = installed_scope()
+            if scope == 'user':
+                powershell = Path(os.environ['SystemRoot']) / 'System32/WindowsPowerShell/v1.0/powershell.exe'
+                script = Path(sys.executable).with_name('app-update.ps1')
+                subprocess.Popen([str(powershell), '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
+                                  '-File', str(script), 'Apply'], creationflags=subprocess.CREATE_NO_WINDOW,
+                                 env=dict(os.environ, VIDYUM_UPDATE_PLAN=json.dumps(self._installation_plan())))
+            else:
+                write_update_json(self.notes_path, self._notes())
+                arguments = '/SP- /NORESTART /ALLUSERS' if scope == 'machine' else '/SP- /NORESTART'
+                os.startfile(str(self._installer), 'open', arguments, str(self._installer.parent))
             self._set(status='installing')

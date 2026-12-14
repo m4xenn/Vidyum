@@ -128,7 +128,14 @@
     "session.export_folder": "Save parts to another folder",
     "folder_dialog_failed": "The folder picker could not be opened. Please try again.",
     "folder_dialog_busy": "The folder picker is already open.",
-    "folder_desktop_required": "Open the desktop app to choose a folder."
+    "folder_desktop_required": "Open the desktop app to choose a folder.",
+    "update.background": "Install updates automatically when Vidyum is closed",
+    "update.offerTitle": "Vidyum update available",
+    "update.installedTitle": "Vidyum was updated",
+    "update.later": "Later",
+    "update.continue": "Continue",
+    "update.apply": "Update",
+    "update.verified": "The update is ready. Vidyum will restart after installation."
   },
   "tr": {
     "downloads_complete": "Tüm indirmeler tamamlandı.",
@@ -259,7 +266,14 @@
     "session.export_folder": "Parçaları başka klasöre kaydet",
     "folder_dialog_failed": "Klasör seçme penceresi açılamadı. Lütfen tekrar deneyin.",
     "folder_dialog_busy": "Klasör seçme penceresi zaten açık.",
-    "folder_desktop_required": "Klasör seçmek için masaüstü uygulamasını açın."
+    "folder_desktop_required": "Klasör seçmek için masaüstü uygulamasını açın.",
+    "update.background": "Vidyum kapalıyken güncellemeleri otomatik kur",
+    "update.offerTitle": "Vidyum güncellemesi hazır",
+    "update.installedTitle": "Vidyum güncellendi",
+    "update.later": "Daha sonra",
+    "update.continue": "Devam et",
+    "update.apply": "Güncelle",
+    "update.verified": "Güncelleme hazır. Vidyum kurulumdan sonra yeniden açılacak."
   },
   "de": {
     "downloads_complete": "Alle Downloads sind abgeschlossen.",
@@ -390,7 +404,14 @@
     "session.export_folder": "Teile in anderem Ordner speichern",
     "folder_dialog_failed": "Die Ordnerauswahl konnte nicht geöffnet werden. Bitte erneut versuchen.",
     "folder_dialog_busy": "Die Ordnerauswahl ist bereits geöffnet.",
-    "folder_desktop_required": "Öffnen Sie die Desktop-App, um einen Ordner auszuwählen."
+    "folder_desktop_required": "Öffnen Sie die Desktop-App, um einen Ordner auszuwählen.",
+    "update.background": "Updates automatisch installieren, wenn Vidyum geschlossen ist",
+    "update.offerTitle": "Vidyum-Update verfügbar",
+    "update.installedTitle": "Vidyum wurde aktualisiert",
+    "update.later": "Später",
+    "update.continue": "Weiter",
+    "update.apply": "Aktualisieren",
+    "update.verified": "Das Update ist bereit. Vidyum startet nach der Installation neu."
   },
   "es": {
     "downloads_complete": "Todas las descargas han terminado.",
@@ -521,7 +542,14 @@
     "session.export_folder": "Guardar partes en otra carpeta",
     "folder_dialog_failed": "No se pudo abrir el selector de carpetas. Inténtalo de nuevo.",
     "folder_dialog_busy": "El selector de carpetas ya está abierto.",
-    "folder_desktop_required": "Abre la aplicación de escritorio para elegir una carpeta."
+    "folder_desktop_required": "Abre la aplicación de escritorio para elegir una carpeta.",
+    "update.background": "Instalar actualizaciones automáticamente cuando Vidyum esté cerrado",
+    "update.offerTitle": "Actualización de Vidyum disponible",
+    "update.installedTitle": "Vidyum se ha actualizado",
+    "update.later": "Más tarde",
+    "update.continue": "Continuar",
+    "update.apply": "Actualizar",
+    "update.verified": "La actualización está lista. Vidyum se reiniciará después de instalarla."
   },
   "fr": {
     "downloads_complete": "Tous les téléchargements sont terminés.",
@@ -652,7 +680,14 @@
     "session.export_folder": "Enregistrer les parties dans un autre dossier",
     "folder_dialog_failed": "Impossible d’ouvrir le sélecteur de dossiers. Veuillez réessayer.",
     "folder_dialog_busy": "Le sélecteur de dossiers est déjà ouvert.",
-    "folder_desktop_required": "Ouvrez l’application de bureau pour choisir un dossier."
+    "folder_desktop_required": "Ouvrez l’application de bureau pour choisir un dossier.",
+    "update.background": "Installer automatiquement les mises à jour lorsque Vidyum est fermé",
+    "update.offerTitle": "Mise à jour de Vidyum disponible",
+    "update.installedTitle": "Vidyum a été mis à jour",
+    "update.later": "Plus tard",
+    "update.continue": "Continuer",
+    "update.apply": "Mettre à jour",
+    "update.verified": "La mise à jour est prête. Vidyum redémarrera après l’installation."
   },
   "pt": {
     "downloads_complete": "Todos os downloads foram concluídos.",
@@ -783,7 +818,14 @@
     "session.export_folder": "Salvar partes em outra pasta",
     "folder_dialog_failed": "Não foi possível abrir o seletor de pastas. Tente novamente.",
     "folder_dialog_busy": "O seletor de pastas já está aberto.",
-    "folder_desktop_required": "Abra o aplicativo de desktop para escolher uma pasta."
+    "folder_desktop_required": "Abra o aplicativo de desktop para escolher uma pasta.",
+    "update.background": "Instalar atualizações automaticamente quando o Vidyum estiver fechado",
+    "update.offerTitle": "Atualização do Vidyum disponível",
+    "update.installedTitle": "O Vidyum foi atualizado",
+    "update.later": "Mais tarde",
+    "update.continue": "Continuar",
+    "update.apply": "Atualizar",
+    "update.verified": "A atualização está pronta. O Vidyum será reiniciado após a instalação."
   },
   "ru": {
     "downloads_complete": "Все загрузки завершены.",
@@ -914,7 +956,14 @@
     "session.export_folder": "Сохранить части в другую папку",
     "folder_dialog_failed": "Не удалось открыть окно выбора папки. Попробуйте ещё раз.",
     "folder_dialog_busy": "Окно выбора папки уже открыто.",
-    "folder_desktop_required": "Откройте настольное приложение, чтобы выбрать папку."
+    "folder_desktop_required": "Откройте настольное приложение, чтобы выбрать папку.",
+    "update.background": "Автоматически устанавливать обновления, когда Vidyum закрыт",
+    "update.offerTitle": "Доступно обновление Vidyum",
+    "update.installedTitle": "Vidyum обновлён",
+    "update.later": "Позже",
+    "update.continue": "Продолжить",
+    "update.apply": "Обновить",
+    "update.verified": "Обновление готово. Vidyum перезапустится после установки."
   },
   "zh": {
     "downloads_complete": "所有下载已完成。",
@@ -1045,7 +1094,14 @@
     "session.export_folder": "将分段保存到其他文件夹",
     "folder_dialog_failed": "无法打开文件夹选择窗口，请重试。",
     "folder_dialog_busy": "文件夹选择窗口已打开。",
-    "folder_desktop_required": "请打开桌面应用以选择文件夹。"
+    "folder_desktop_required": "请打开桌面应用以选择文件夹。",
+    "update.background": "Vidyum 关闭时自动安装更新",
+    "update.offerTitle": "Vidyum 有可用更新",
+    "update.installedTitle": "Vidyum 已更新",
+    "update.later": "稍后",
+    "update.continue": "继续",
+    "update.apply": "更新",
+    "update.verified": "更新已就绪。安装完成后 Vidyum 将重新启动。"
   },
   "ja": {
     "downloads_complete": "すべてのダウンロードが完了しました。",
@@ -1176,7 +1232,14 @@
     "session.export_folder": "別のフォルダーにパートを保存",
     "folder_dialog_failed": "フォルダー選択画面を開けませんでした。もう一度お試しください。",
     "folder_dialog_busy": "フォルダー選択画面はすでに開いています。",
-    "folder_desktop_required": "フォルダーを選ぶにはデスクトップアプリを開いてください。"
+    "folder_desktop_required": "フォルダーを選ぶにはデスクトップアプリを開いてください。",
+    "update.background": "Vidyum を閉じている間に更新を自動でインストール",
+    "update.offerTitle": "Vidyum の更新があります",
+    "update.installedTitle": "Vidyum が更新されました",
+    "update.later": "後で",
+    "update.continue": "続ける",
+    "update.apply": "更新する",
+    "update.verified": "更新の準備ができました。インストール後に Vidyum が再起動します。"
   },
   "hi": {
     "downloads_complete": "सभी डाउनलोड पूरे हो गए हैं।",
@@ -1307,6 +1370,13 @@
     "session.export_folder": "भागों को दूसरे फ़ोल्डर में सहेजें",
     "folder_dialog_failed": "फ़ोल्डर चुनने की विंडो नहीं खुल सकी। कृपया फिर कोशिश करें।",
     "folder_dialog_busy": "फ़ोल्डर चुनने की विंडो पहले से खुली है।",
-    "folder_desktop_required": "फ़ोल्डर चुनने के लिए डेस्कटॉप ऐप खोलें।"
+    "folder_desktop_required": "फ़ोल्डर चुनने के लिए डेस्कटॉप ऐप खोलें।",
+    "update.background": "Vidyum बंद होने पर अपडेट अपने आप इंस्टॉल करें",
+    "update.offerTitle": "Vidyum अपडेट उपलब्ध है",
+    "update.installedTitle": "Vidyum अपडेट हो गया",
+    "update.later": "बाद में",
+    "update.continue": "जारी रखें",
+    "update.apply": "अपडेट करें",
+    "update.verified": "अपडेट तैयार है। इंस्टॉल होने के बाद Vidyum फिर से खुलेगा।"
   }
 }

@@ -82,4 +82,11 @@ if __name__ == '__main__':
     import multiprocessing
     multiprocessing.freeze_support()
     
-    start_window()
+    if sys.argv[1:] == ['--background-update']:
+        plan = os.environ.get('VIDYUM_UPDATE_PLAN')
+        if plan and getattr(sys, 'frozen', False):
+            from antigravity_config import GITHUB_REPO, CURRENT_VERSION
+            from services.app_update_service import AppUpdater
+            AppUpdater(GITHUB_REPO, CURRENT_VERSION).prepare_background(plan)
+    else:
+        start_window()

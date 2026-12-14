@@ -41,7 +41,7 @@ from services.updater_service import check_app_update as check_app_update_logic
 from services.component_updater import ComponentUpdater, component_status
 from core.queue_manager import DownloadManager
 from utils.download_settings import THEME_MODES, normalize_settings, bytes_per_second
-from services.app_update_service import AppUpdater
+from services.app_update_service import AppUpdater, installed_scope
 from services.download_store import DownloadStore
 from services.media_catalog import MediaCatalog
 from services.language_service import SUPPORTED_LANGUAGES, system_language
@@ -297,7 +297,9 @@ def set_theme():
 def home():
     ensure_download_state()
     settings = load_settings()
-    return render_template('index.html', message_locales=message_catalog(), message_aliases=message_aliases(), default_path=state.get('current_download_path') or "Lütfen Klasör Seçiniz...", current_version=CURRENT_VERSION, system_language=system_language(), saved_language=settings.get('language'), saved_theme=settings.get('theme'), welcome_seen=settings.get('welcome_seen') is True)
+    return render_template('index.html', message_locales=message_catalog(), message_aliases=message_aliases(), default_path=state.get('current_download_path') or "Lütfen Klasör Seçiniz...", current_version=CURRENT_VERSION, system_language=system_language(), saved_language=settings.get('language'), saved_theme=settings.get('theme'), welcome_seen=settings.get('welcome_seen') is True,
+                           installed_update=app_updater.installed_notes(), user_install=installed_scope() == 'user',
+                           background_updates=not app_updater.disabled_path.exists())
 
 @app.route('/select-folder', methods=['POST'])
 def select_folder():
@@ -781,6 +783,31 @@ def check_app_update():
 @app.route('/app-update/status')
 def app_update_status():
     return jsonify(app_updater.snapshot())
+
+
+@app.post('/app-update/acknowledge')
+def acknowledge_app_update():
+    if not update_request_allowed():
+        return jsonify(status='error'), 403
+    try:
+        app_updater.acknowledge_notes()
+    except OSError:
+        return jsonify(status='error'), 500
+    return jsonify(status='success')
+
+
+@app.post('/app-update/background-setting')
+def set_background_app_update():
+    if not update_request_allowed() or installed_scope() != 'user':
+        return jsonify(status='error'), 403
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or type(data.get('enabled')) is not bool:
+        return jsonify(status='error'), 400
+    try:
+        app_updater.set_background_enabled(data['enabled'])
+    except OSError:
+        return jsonify(status='error'), 500
+    return jsonify(status='success')
 
 
 @app.route('/app-update/download', methods=['POST'])

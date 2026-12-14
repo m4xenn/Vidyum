@@ -1,6 +1,6 @@
 """Isolated current-user install/upgrade fixture using actual old/new payloads.
-The production installer requires admin; this fixture changes identity, privilege,
-shortcuts and destination only. It is not a fresh-Windows or UAC test.
+The fixture uses its own identity, shortcuts and destination and omits task
+registration. It is not a fresh-Windows or UAC test.
 """
 import hashlib,json,os,subprocess,sys,time,urllib.request,winreg
 from pathlib import Path
@@ -38,9 +38,7 @@ def run_setup(exe,label,expected=0):
     return proc.returncode
 def build_fixture(version,source):
     text=(ROOT/'build_assets/YoutubePro_Setup.iss').read_text(encoding='utf-8')
-    text=text.replace('AppId=Studio Downloader','AppId='+IDENTITY)
-    text=text.replace("'Studio Downloader'","'"+IDENTITY+"'")
-    text=text.replace('PrivilegesRequired=admin','PrivilegesRequired=lowest')
+    text=text.replace('#define VidyumAppId "Studio Downloader"', '#define VidyumAppId "'+IDENTITY+'"')
     text=text.replace('DefaultDirName={autopf}\\Studio Downloader','DefaultDirName='+str(INSTALL))
     text=text.replace('DefaultGroupName=Vidyum','DefaultGroupName='+IDENTITY)
     text=text.replace('OutputDir={#ProjectRoot}\\releases\\v{#MyAppVersion}','OutputDir='+str(BASE/'packages'/version))

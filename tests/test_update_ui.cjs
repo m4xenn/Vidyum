@@ -4,14 +4,15 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const html = fs.readFileSync(path.join(__dirname, '../src/templates/index.html'), 'utf8');
-const code = html.slice(html.indexOf('        let appUpdatePoll'), html.indexOf('        function closeAppUpdate'));
+const code = html.slice(html.indexOf('        let appUpdatePoll'), html.indexOf('        async function closeAppUpdate'))
+    .replace(/\{\{ installed_update[^}]+\}\}/, 'null').replace(/\{\{ user_install[^}]+\}\}/, 'true');
 
 function environment(responses) {
     const nodes = new Map();
     const calls = [];
     const context = vm.createContext({
         document: {getElementById(id) {
-            if (!nodes.has(id)) nodes.set(id, {style: {}, textContent: '', disabled: false, firstElementChild: {style: {}}});
+            if (!nodes.has(id)) nodes.set(id, {style: {}, textContent: '', disabled: false, focus() {}, firstElementChild: {style: {}}});
             return nodes.get(id);
         }},
         fetch: async (url, options) => {
@@ -22,6 +23,7 @@ function environment(responses) {
         },
         setTimeout: () => 1,
         clearTimeout: () => {},
+        requestAnimationFrame: callback => callback(),
     });
     require('./message_ui_helper.cjs')(context);
 vm.runInContext(fs.readFileSync(path.join(__dirname, '../src/static/release-notes.js'),'utf8'),context);
@@ -58,5 +60,20 @@ vm.runInContext(fs.readFileSync(path.join(__dirname, '../src/static/release-note
     await vm.runInContext('installAppUpdate()', e.context);
     assert.equal(e.nodes.get('appUpdateAction').disabled, false);
     assert.equal(e.nodes.get('appUpdateStatus').textContent, 'Aktif indirmeyi bekleyin.');
-    console.log('5 update UI flow checks passed');
+    const available = {status: 'available', update_available: true, latest_version: 'v1.2.0', release_notes: 'New release'};
+    e = environment([available, {status: 'idle'}, available]);
+    await vm.runInContext('checkAppUpdate()', e.context);
+    await vm.runInContext('checkAppUpdate()', e.context);
+    assert.equal(e.calls.filter(call => call.url === '/app-update/status').length, 1);
+
+    e = environment([{status: 'success'}, {status: 'ready', latest_version: 'v1.2.0'}, {status: 'success'}, {status: 'installing'}]);
+    await vm.runInContext('downloadAppUpdate()', e.context);
+    assert.equal(e.calls[2].url, '/app-update/install');
+
+    e = environment([available]);
+    vm.runInContext('showAppUpdate("v1.1.1", "Installed release", true)', e.context);
+    await vm.runInContext('checkAppUpdate()', e.context);
+    assert.equal(e.nodes.get('appUpdateAction').hidden, true);
+    assert.equal(e.nodes.get('appUpdateNotes').innerHTML, '<p>Installed release</p>');
+    console.log('8 update UI flow checks passed');
 })().catch(error => {console.error(error); process.exitCode = 1;});

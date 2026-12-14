@@ -467,6 +467,11 @@
                         <span id="installedVersion" class="app-version-badge">{{ current_version }}</span>
                     </div>
                     <button id="checkAppUpdateBtn" class="settings-action" onclick="checkAppUpdate(true)">Uygulama güncellemelerini kontrol et</button>
+                    {% if user_install %}
+                    <label class="app-update-status"><input id="backgroundAppUpdates" type="checkbox" {% if background_updates %}checked{% endif %}>
+                        <span data-message="update.background">Vidyum kapalıyken güncellemeleri otomatik kur</span>
+                    </label>
+                    {% endif %}
                     <p id="appUpdateCheckStatus" class="app-update-status" role="status" aria-live="polite"></p>
                 </div>
                 <div class="app-update-card">
@@ -559,17 +564,19 @@
     </div>
     <div id="snackbar">Bildirim</div>
 
-    <div id="appUpdateModal" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.6); z-index: 1003; flex-direction: column; justify-content: center; align-items: center; backdrop-filter: blur(5px); opacity: 0; transition: opacity 0.3s ease;">
+    <div id="appUpdateModal" role="dialog" aria-modal="true" aria-labelledby="appUpdateTitle" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.6); z-index: 1003; flex-direction: column; justify-content: center; align-items: center; backdrop-filter: blur(5px); opacity: 0; transition: opacity 0.3s ease;">
         <div style="background: var(--glass-bg); border: 1px solid var(--glass-border); border-radius: 20px; padding: 30px; width: 400px; max-width: 90%; color: var(--text-main); position: relative; box-shadow: 0 20px 40px rgba(0,0,0,0.5); transform: translateY(20px); transition: transform 0.3s ease;">
-            <button onclick="closeAppUpdate()" style="position: absolute; top: 15px; right: 20px; background: transparent; border: none; color: var(--text-sub); font-size: 18px; cursor: pointer; transition: 0.3s;" onmouseover="this.style.color='var(--danger)'" onmouseout="this.style.color='var(--text-sub)'"><i class="fa-solid fa-xmark"></i></button>
-            <h3 style="margin-top: 0; margin-bottom: 20px; font-weight: 600; text-align: center;"><i class="fa-solid fa-gift" style="color: var(--primary); margin-right: 8px;"></i>Yeni Güncelleme Mevcut!</h3>
-            <p style="text-align: center; color: var(--text-sub); font-size: 14px; margin-bottom: 20px;">Uygulamanın <strong><span id="appUpdateVersion"></span></strong> sürümü yayınlandı.</p>
+            <h3 id="appUpdateTitle" style="margin-top: 0; margin-bottom: 12px; font-weight: 600; text-align: center;"></h3>
+            <p id="appUpdateVersion" style="text-align: center; color: var(--text-sub); font-size: 14px; margin-bottom: 16px;"></p>
             <div style="background: var(--input-bg); border: 1px solid var(--glass-border); border-radius: 12px; padding: 15px; font-size: 13px; max-height: 150px; overflow-y: auto; color: var(--text-sub); margin-bottom: 20px;">
                 <div id="appUpdateNotes" style="font-family: inherit; margin: 0; white-space: normal; line-height: 1.6;"></div>
             </div>
             <p id="appUpdateStatus" class="app-update-status" role="status" aria-live="polite"></p>
             <progress id="appUpdateProgress" class="app-update-progress" max="100" value="0" style="display: none;"></progress>
-            <button id="appUpdateAction" class="settings-action settings-action-primary" onclick="downloadAppUpdate()">Güncellemeyi indir</button>
+            <div class="feature-actions">
+                <button id="appUpdateDismiss" class="settings-action" data-message="update.later" onclick="closeAppUpdate()">Daha sonra</button>
+                <button id="appUpdateAction" class="settings-action settings-action-primary" onclick="downloadAppUpdate()">Güncelle</button>
+            </div>
         </div>
     </div>
 
@@ -889,6 +896,31 @@
         // --- 0. AUTO UPDATER LOGIC ---
         let appUpdatePoll = null;
         let appUpdateBusy = false;
+        let continueAppUpdate = false;
+        let offeredVersion = null;
+        let showingInstalledNotes = false;
+        let appUpdateFocus = null;
+        const installedUpdate = {{ installed_update|default(none)|tojson }};
+        const inUserInstall = {{ user_install|default(false)|tojson }};
+
+        function showAppUpdate(version, notes, installed = false) {
+            const modal = document.getElementById('appUpdateModal');
+            if (modal.style.display !== 'flex') appUpdateFocus = document.activeElement;
+            showingInstalledNotes = installed;
+            document.getElementById('appUpdateTitle').textContent = appMessage(installed ? 'update.installedTitle' : 'update.offerTitle');
+            document.getElementById('appUpdateVersion').textContent = version;
+            renderReleaseNotes(document.getElementById('appUpdateNotes'), notes);
+            const action = document.getElementById('appUpdateAction');
+            const dismiss = document.getElementById('appUpdateDismiss');
+            action.hidden = installed;
+            dismiss.textContent = appMessage(installed ? 'update.continue' : 'update.later');
+            modal.style.display = 'flex';
+            requestAnimationFrame(() => {
+                modal.style.opacity = '1';
+                modal.firstElementChild.style.transform = 'translateY(0)';
+            });
+            (installed ? dismiss : action).focus();
+        }
 
         async function checkAppUpdate(manual = false) {
             const label = document.getElementById('appUpdateCheckStatus');
@@ -903,12 +935,11 @@
                 if (data.status === 'error') throw new Error(serverMessage(data));
                 if (data.update_available) {
                     label.textContent = appMessage('component.available')+': '+data.latest_version;
-                    document.getElementById('appUpdateVersion').textContent = data.latest_version;
-                    renderReleaseNotes(document.getElementById('appUpdateNotes'), data.release_notes);
-                    const modal = document.getElementById('appUpdateModal');
-                    modal.style.display = 'flex';
-                    setTimeout(() => { modal.style.opacity = '1'; modal.firstElementChild.style.transform = 'translateY(0)'; }, 10);
-                    await refreshAppUpdate();
+                    if (!showingInstalledNotes && !appUpdateBusy && (manual || offeredVersion !== data.latest_version)) {
+                        offeredVersion = data.latest_version;
+                        showAppUpdate(data.latest_version, data.release_notes);
+                        await refreshAppUpdate();
+                    }
                 } else {
                     label.textContent = 'Uygulamanız güncel (' + data.current_version + ').';
                     if (typeof localizeUpdateStatus === 'function') localizeUpdateStatus(data);
@@ -934,11 +965,17 @@
             progress.value = data.percent || 0;
             if (data.status === 'ready') {
                 document.getElementById('appUpdateVersion').textContent = data.latest_version;
-                label.textContent = appMessage('update.ready');
+                label.textContent = appMessage(inUserInstall ? 'update.verified' : 'update.ready');
                 button.textContent = appMessage('update.install');
                 button.onclick = installAppUpdate;
+                if (continueAppUpdate) {
+                    continueAppUpdate = false;
+                    await installAppUpdate();
+                    return;
+                }
             } else {
-                button.textContent = appMessage('component.download');
+                if (data.status === 'error') continueAppUpdate = false;
+                button.textContent = appMessage('update.apply');
                 button.onclick = downloadAppUpdate;
                 const messages = {checking:appMessage('component.checking'),downloading:appMessage('update.downloading',{percent:data.percent}),installing:appMessage('update.installing')};
                 label.textContent = data.message ? serverMessage(data) : (messages[data.status] || '');
@@ -947,6 +984,7 @@
             if (appUpdateBusy) appUpdatePoll = setTimeout(() => refreshAppUpdate().catch(error => {
                 label.textContent = localizeUserMessage(error.message);
                 appUpdateBusy = false;
+                continueAppUpdate = false;
                 button.disabled = false;
             }), 750);
         }
@@ -954,12 +992,14 @@
         async function downloadAppUpdate() {
             const button = document.getElementById('appUpdateAction');
             button.disabled = true;
+            continueAppUpdate = true;
             try {
                 const response = await fetch('/app-update/download', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'});
                 const data = await response.json();
                 if (!response.ok) throw new Error(serverMessage(data));
                 await refreshAppUpdate();
             } catch (error) {
+                continueAppUpdate = false;
                 document.getElementById('appUpdateStatus').textContent = localizeUserMessage(error.message);
                 button.disabled = false;
             }
@@ -979,12 +1019,40 @@
             }
         }
 
-        function closeAppUpdate() {
+        async function closeAppUpdate() {
+            continueAppUpdate = false;
+            if (showingInstalledNotes) {
+                try {
+                    await fetch('/app-update/acknowledge', {method:'POST', headers:{'Content-Type':'application/json'}, body:'{}'});
+                } catch (_) {}
+                showingInstalledNotes = false;
+            }
             const modal = document.getElementById('appUpdateModal');
             modal.style.opacity = '0';
             modal.firstElementChild.style.transform = 'translateY(20px)';
-            setTimeout(() => { modal.style.display = 'none'; }, 300);
+            modal.style.display = 'none';
+            if (appUpdateFocus) appUpdateFocus.focus();
         }
+
+        document.getElementById('appUpdateModal').addEventListener('keydown', event => {
+            if (event.key === 'Escape') closeAppUpdate();
+        });
+        document.getElementById('backgroundAppUpdates')?.addEventListener('change', async event => {
+            const input = event.currentTarget;
+            const enabled = input.checked;
+            input.disabled = true;
+            try {
+                const response = await fetch('/app-update/background-setting', {
+                    method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({enabled})
+                });
+                if (!response.ok) throw new Error();
+            } catch (_) {
+                input.checked = !enabled;
+                document.getElementById('appUpdateCheckStatus').textContent = appMessage('component.failed');
+            } finally {
+                input.disabled = false;
+            }
+        });
 
         const systemTheme = window.matchMedia('(prefers-color-scheme: light)');
         const themeOptions = document.querySelectorAll('#settingTheme input[name="theme"]');
@@ -1035,6 +1103,8 @@
         document.addEventListener("DOMContentLoaded", () => {
             updateTexts();
             initializeDownloads();
+            if (installedUpdate) showAppUpdate(installedUpdate.version, installedUpdate.release_notes, true);
+            setInterval(() => checkAppUpdate(), 5 * 60 * 1000);
             // Let the localized workspace paint before optional update checks.
             requestAnimationFrame(() => requestAnimationFrame(() => {
                 const check = () => { checkComponentsStatus(); checkAppUpdate(); };
