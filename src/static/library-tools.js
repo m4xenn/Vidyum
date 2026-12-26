@@ -85,6 +85,7 @@ function toolButton(label, handler, icon){
     if(icon){
         const i=document.createElement('i');
         i.className='fa-solid fa-'+icon;
+        i.setAttribute('aria-hidden','true');
         button.append(i);
     }else button.textContent=label;
     button.onclick=handler;
@@ -166,7 +167,7 @@ function resetChosen(){
 }
 function selectionLabel(){
     const button=libNode('removeChosen');
-    button.disabled=!chosenHistory.size;
+    button.hidden=button.disabled=!chosenHistory.size;
     button.textContent=libText('Seçilenleri kaldır','Remove selected')+' ('+chosenHistory.size+')';
     button.onclick=()=>removeRecords([...chosenHistory]);
 }
@@ -180,7 +181,9 @@ function historyControls(row,actions,entry){
         selectionLabel();
     };
     row.querySelector('strong').prepend(checkbox);
-    actions.append(toolButton(libText('Geçmişten kaldır','Remove from history'),()=>removeRecords([entry.id]),'trash-can'));
+    const remove=toolButton(libText('Geçmişten kaldır','Remove from history'),()=>removeRecords([entry.id]),'trash-can');
+    remove.classList.add('history-remove');
+    actions.append(remove);
 }
 let undoTimer;
 async function removeRecords(ids){
@@ -320,6 +323,18 @@ function translateLibrary(){
         node.textContent=libText(node.dataset.libTr,node.dataset.libEn);
     }
     libNode('rememberLabel').textContent=libText('Son indirme konumunu hatırla','Remember download folder');
+    for(const id of ['historyKind','historyDays']){
+        const select=libNode(id);
+        select.setAttribute('aria-label',select.options[0].textContent);
+    }
+    libNode('clearHistory').title=libText('Tüm geçmişi temizle','Clear all history');
+    for(const remove of document.querySelectorAll('#historyEntries .history-remove')){
+        remove.title=libText('Geçmişten kaldır','Remove from history');
+        remove.setAttribute('aria-label',remove.title);
+    }
+    for(const checkbox of document.querySelectorAll('#historyEntries .feature-row-title input')){
+        checkbox.setAttribute('aria-label',libText('Seç ','Select ')+checkbox.parentElement.textContent);
+    }
     const clear=libNode('clearQueue');
     clear.title=libText('Kuyruğu temizle','Clear queue');
     clear.setAttribute('aria-label',clear.title);

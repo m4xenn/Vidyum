@@ -6,9 +6,6 @@
 .guide-heading { display:flex; align-items:start; justify-content:space-between; gap:20px; margin:12px 0 24px; }
 .guide-heading h2 { font-size:27px; letter-spacing:-.7px; margin:8px 0; }
 .guide-heading p { max-width:560px; margin:0; }
-.guide-heading > button { width:auto; flex-shrink:0; }
-.guide-heading #replayWelcome { background:var(--q-bg); color:var(--text-main); border-color:var(--glass-border); box-shadow:none; border-radius:12px; }
-.guide-heading #replayWelcome:hover { background:var(--hover-bg); border-color:var(--primary); }
 .guide-layout { display:grid; grid-template-columns:170px minmax(0,1fr); gap:24px; }
 #guideTopics { display:flex; flex-direction:column; gap:6px; align-items:stretch; }
 .guide-topic { display:flex; align-items:center; gap:9px; background:transparent; color:var(--text-sub); border:1px solid transparent; border-radius:11px; padding:12px; font:inherit; font-size:12px; text-align:left; cursor:pointer; }

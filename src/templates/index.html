@@ -364,28 +364,36 @@
              <button type="button" class="format-info-link" onclick="openFormatInfo()" style="font-size: 12px; color: var(--primary); cursor: pointer; transition: 0.3s;" onmouseover="this.style.opacity='0.8'" onmouseout="this.style.opacity='1'"><i class="fa-solid fa-circle-info" style="margin-right: 4px;"></i>Ses Formatları Özellikleri</button>
         </div>
 
-        <div class="options-grid" style="margin-top: 10px; margin-bottom: 5px; z-index: 5;">
-            <label class="playlist-container" style="margin-top: 0; padding: 0 16px; height: 50px;">
+        <details class="job-options" id="advancedOptions">
+            <summary>
+                <i class="fa-solid fa-sliders" aria-hidden="true"></i>
+                <span data-message="advanced.title"></span>
+                <span id="advancedCount" hidden></span>
+                <i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
+            </summary>
+            <label class="playlist-container">
                 <span class="playlist-info" id="subLabel"><i class="fa-solid fa-closed-captioning"></i>Altyazı (Soft Sub)</span>
                 <span class="switch"><input type="checkbox" id="subCheck"><span class="slider"></span></span>
             </label>
-            <label class="playlist-container" style="margin-top: 0; padding: 0 16px; height: 50px;">
+            <label class="playlist-container">
                 <span class="playlist-info" id="playlistLabel"><i class="fa-solid fa-list-ul"></i>Oynatma Listesi Olarak İndir</span>
                 <span class="switch"><input type="checkbox" id="playlistCheck"><span class="slider"></span></span>
             </label>
-        </div>
-
-        <details class="job-options">
-            <summary><span data-message="profile.title"></span> · <span data-message="schedule.title"></span></summary>
-            <label><span data-message="profile.title"></span>
-                <select id="profileChoice" class="settings-select"><option value="" data-message="layout.default"></option></select>
-            </label>
-            <label><span data-message="profile.name"></span> <input id="profileName" maxlength="48"></label>
-            <button type="button" class="settings-action" id="saveProfile" data-message="profile.save"></button>
-            <label><span data-message="schedule.time"></span> <input type="datetime-local" id="scheduledAt"></label>
-            <label><input type="checkbox" id="runLate"> <span data-message="schedule.late"></span></label>
+            <div class="advanced-power" id="powerField" hidden>
+                <i class="fa-solid fa-power-off" aria-hidden="true"></i>
+                <select id="queuePower" class="settings-select" aria-labelledby="powerDefault">
+                    <option value="" id="powerDefault" data-message="power.off"></option>
+                    <option value="sleep" data-message="power.sleep"></option>
+                    <option value="shutdown" data-message="power.shutdown"></option>
+                </select>
+            </div>
+            <div class="advanced-schedule">
+                <label for="scheduledAt"><i class="fa-regular fa-calendar" aria-hidden="true"></i><span data-message="schedule.title"></span></label>
+                <input type="datetime-local" id="scheduledAt" class="settings-number" aria-describedby="scheduleHint">
+                <span id="scheduleHint" class="feature-muted" data-message="schedule.time"></span>
+                <label class="schedule-late"><input type="checkbox" id="runLate"> <span data-message="schedule.late"></span></label>
+            </div>
         </details>
-        <output id="profileSummary" class="feature-muted" style="overflow-wrap:anywhere" hidden></output>
         <div id="clipboardPrompt" class="site-inspection" hidden>
             <strong data-message="clip.link"></strong>
             <div>
@@ -417,11 +425,6 @@
             <button type="button" class="queue-expand" id="queueExpand"><span></span><i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i></button>
             <div class="queue-tools" hidden>
                 <p id="queueViewDescription" class="feature-muted"></p>
-                <select id="queuePower" class="settings-select" hidden>
-                    <option value="" data-message="power.off"></option>
-                    <option value="sleep" data-message="power.sleep"></option>
-                    <option value="shutdown" data-message="power.shutdown"></option>
-                </select>
                 <div class="queue-controls">
                     <label class="queue-search"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><input type="search" id="queueSearch" autocomplete="off"></label>
                     <select id="queueFilter" class="settings-select">
@@ -591,26 +594,38 @@
 
 </section>
         <section id="historyView" class="history-section" aria-labelledby="historyTitle" tabindex="-1">
-            <div class="history-heading"><h2 id="historyTitle">İndirme geçmişi</h2></div>
+            <div class="history-heading">
+                <h2 id="historyTitle">İndirme geçmişi</h2>
+                <button type="button" class="settings-action" id="clearHistory" onclick="removeRecords()">
+                    <i class="fa-solid fa-trash-can" aria-hidden="true"></i><span data-lib-en="Clear all history">Tüm geçmişi temizle</span>
+                </button>
+            </div>
             <div class="lib-filters">
-                <select id="historyKind" class="settings-select" onchange="loadHistory()">
-                    <option value="" data-lib-en="All formats">Tüm biçimler</option><option value="video">Video</option><option value="audio" data-lib-en="Music">Müzik</option>
-                </select>
-                <select id="historyDays" class="settings-select" onchange="loadHistory()">
-                    <option value="0" data-lib-en="All time">Tüm tarihler</option><option value="1" data-lib-en="Today">Bugün</option><option value="7" data-lib-en="Last 7 days">Son 7 gün</option><option value="30" data-lib-en="Last 30 days">Son 30 gün</option>
-                </select>
-                <button class="settings-action" id="removeChosen" disabled></button>
-                <button class="settings-action" data-lib-en="Clear all history" onclick="removeRecords()">Tüm geçmişi temizle</button>
+                <label class="history-search"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+                    <input id="historySearch" class="settings-number" type="search" placeholder="Başlık veya bağlantıda ara..." aria-label="Geçmişte ara" oninput="searchHistory()">
+                </label>
+                <label><i class="fa-solid fa-layer-group" aria-hidden="true"></i>
+                    <select id="historyKind" class="settings-select" onchange="loadHistory()">
+                        <option value="" data-lib-en="All formats">Tüm biçimler</option><option value="video">Video</option><option value="audio" data-lib-en="Music">Müzik</option>
+                    </select>
+                </label>
+                <label><i class="fa-regular fa-calendar" aria-hidden="true"></i>
+                    <select id="historyDays" class="settings-select" onchange="loadHistory()">
+                        <option value="0" data-lib-en="All time">Tüm tarihler</option><option value="1" data-lib-en="Today">Bugün</option><option value="7" data-lib-en="Last 7 days">Son 7 gün</option><option value="30" data-lib-en="Last 30 days">Son 30 gün</option>
+                    </select>
+                </label>
+            </div>
+            <div class="history-summary">
+                <p id="historyStatus" class="feature-muted" role="status" aria-live="polite"></p>
+                <button class="settings-action" id="removeChosen" disabled hidden></button>
                 <button class="settings-action" id="undoRemoval" hidden data-lib-en="Undo">Geri al</button>
             </div>
-            <input id="historySearch" class="settings-number" type="search" placeholder="Başlık veya bağlantıda ara..." aria-label="Geçmişte ara" oninput="searchHistory()">
-            <p id="historyStatus" class="feature-muted" role="status" aria-live="polite"></p>
             <div id="historyEntries" class="feature-list"></div>
             <div id="historyEmpty" class="history-empty" hidden><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i><p id="historyEmptyText"></p><button id="historyNewDownload" type="button" class="settings-action"></button></div>
             <button id="historyMore" class="settings-action" onclick="loadHistory(true)" style="display:none;">Daha fazla göster</button>
         </section>
         <section class="guide-section" aria-labelledby="guideTitle" tabindex="-1">
-            <div class="guide-heading"><div><span class="eyebrow" id="guideEyebrow"></span><h2 id="guideTitle"></h2><p id="guideDescription" class="feature-muted"></p></div><button type="button" id="replayWelcome" class="settings-action"></button></div>
+            <div class="guide-heading"><div><span class="eyebrow" id="guideEyebrow"></span><h2 id="guideTitle"></h2><p id="guideDescription" class="feature-muted"></p></div></div>
             <div class="guide-layout"><div id="guideTopics" role="tablist"></div><article id="guideArticle" role="tabpanel" tabindex="0"></article></div>
         </section>
         </div>
@@ -1711,7 +1726,7 @@
                 document.getElementById('settingMode').value = data.concurrency_mode || 'auto';
                 document.getElementById('methodLearning').checked = data.method_learning === true;
                 document.getElementById('clipboardOptIn').checked = data.clipboard_opt_in === true;
-                if (typeof loadProfiles==='function') loadProfiles(data);
+                if (typeof loadQuickSettings==='function') loadQuickSettings(data);
                 if(typeof showRecent==='function')loadFolders(data);
                 const layout = document.getElementById('folderLayout');
                 layout.value = data.folder_layout || 'default';
@@ -1897,6 +1912,7 @@
             if (typeof refreshSourceQuality === 'function') await refreshSourceQuality();
             duplicateToken = null;
             pendingSubmissionURLs = [];
+            if (accepted.size && typeof finishAdvancedSubmission==='function') finishAdvancedSubmission(data.status);
             if (data.status === 'skipped') { showToast(serverMessage(data)); resetUI(); }
             else {
                 if (typeof setWorkspaceView === 'function') setWorkspaceView('queue',true);
@@ -2021,10 +2037,11 @@
                     const details = document.createElement('p'); details.className = 'feature-muted';
                     details.textContent = `${mediaDescription(entry)} · ${formatBytes(entry.size)} · ${new Date(entry.completed_at).toLocaleString()}\n${entry.file_exists ? entry.path : 'Dosya taşınmış veya silinmiş.'}`;
                     const actions = document.createElement('div'); actions.className = 'feature-actions';
-                    for (const [action,label] of [['open','Dosyayı aç'],['folder','Klasörde göster'],['repeat','Tekrar indir']]) {
-                        const button = document.createElement('button'); button.className = 'settings-action'; button.textContent = label;
+                    for (const [action,key,icon] of [['open','openFile','play'],['folder','showFolder','folder-open'],['repeat','downloadAgain','rotate-right']]) {
+                        const button = toolButton(interfaceText(key), () => historyAction(entry.id,action), icon);
+                        button.dataset.historyLabel = key;
                         button.disabled = action !== 'repeat' && !entry.file_exists;
-                        button.onclick = () => historyAction(entry.id,action); actions.append(button);
+                        actions.append(button);
                     }
                     if(typeof decorateRecordingHistory==='function')decorateRecordingHistory(actions,entry);
                     row.append(title,details,actions);
@@ -2051,7 +2068,6 @@
 
         async function startDownload() {
             if (downloadSubmitting || duplicateToken) return;
-            const profile = document.getElementById('profileChoice')?.value;
             if (typeof addingLinks !== 'undefined' && addingLinks) { showToast(appMessage('inspection_wait'),true); return; }
             if (!downloadQueue.length && document.getElementById('urlInput').value.trim()) await addToQueue();
             if (!downloadQueue.length && typeof rememberCompanionIntent==='function' && rememberCompanionIntent(true)) return;
@@ -2061,7 +2077,6 @@
                 return;
             }
             if (!downloadQueue.length) { showToast(translations[currentLang].tErrQueue, true); return; }
-            if (profile !== document.getElementById('profileChoice')?.value) return;
             let tools={};
             try{if(typeof selectedDownloadTools==='function')tools=selectedDownloadTools();}catch(error){showToast(error.message,true);return;}
             const payload = {
@@ -2074,7 +2089,6 @@
             };
             if(!payload.is_playlist && typeof draftNames==='function')payload.names=draftNames();
             pendingSubmissionURLs = payload.urls.slice();
-            if (profile) payload.profile_name = profile;
             const date = document.getElementById('scheduledAt')?.value;
             if (date) {
                 payload.scheduled_at = Math.floor(Date.parse(date)/1000);

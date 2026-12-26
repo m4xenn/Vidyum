@@ -36,7 +36,7 @@ function updateDownloadToolTexts(){
  const select=document.getElementById('settingTransfer');
  if(select){select.options[0].textContent=downloadToolText(9);select.options[1].textContent=downloadToolText(10);}
  const subtitle=document.getElementById('subCheck');
- if(subtitle){subtitle.disabled=!!inspectedDownload?.is_live;if(subtitle.disabled)subtitle.checked=false;}
+ if(subtitle){subtitle.disabled=!!inspectedDownload?.is_live;if(subtitle.disabled){subtitle.checked=false;if(typeof updateAdvancedCount==='function')updateAdvancedCount();}}
  if(typeof updateTrackTexts==='function')updateTrackTexts();
  const panel=document.getElementById('liveRecordingOptions');
  if(panel)panel.hidden=!inspectedDownload?.is_live || !singleQualityURL();

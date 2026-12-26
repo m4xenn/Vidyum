@@ -31,7 +31,10 @@ events.DOMContentLoaded();
 (async()=>{
     await events.focus();
     assert.equal(reads,0);
-    run('clipboardEnabled=true');
+    const oldSettings={profiles:[{name:'Existing'}],clipboard_opt_in:true};
+    context.loadQuickSettings(oldSettings);
+    assert.equal(oldSettings.profiles[0].name,'Existing');
+    assert.equal(nodes.has('profileChoice'),false);
     await events.focus();
     assert.equal(el('clipboardPrompt').hidden,false);
     assert.equal(previews,0);
@@ -57,10 +60,12 @@ events.DOMContentLoaded();
     context.forgetCompanion=()=>{};
     context.refreshSourceQuality=async()=>{
         context.pastedMetadata.set(value,{data:{url:value}});
-        el('profileChoice').value='other';
-        el('profileChoice').onchange();
-        el('profileChoice').value='';
-        el('profileChoice').onchange();
+        el('subCheck').checked=true;
+        el('advancedOptions').onchange();
+        assert.equal(el('advancedCount').textContent,'1');
+        el('subCheck').checked=false;
+        el('advancedOptions').onchange();
+        assert.equal(el('advancedCount').hidden,true);
     };
     await run("acceptQuickLink('https://example.com/watch?v=tuv',true)");
     assert.equal(downloads,1);

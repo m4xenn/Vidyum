@@ -126,7 +126,16 @@ def main():
     page.locator('#historySearch').fill('gulumm')
     expect(page.locator('.history-record')).to_have_count(1)
     page.wait_for_timeout(400)
+    expect(page.locator('#removeChosen')).to_be_hidden()
+    expect(page.locator('.history-record .feature-actions button > i')).to_have_count(4)
+    expect(page.locator('.history-record .feature-actions button').first).to_have_accessible_name('Dosyayı aç')
+    page.locator('#clearHistory').click()
+    page.keyboard.press('Escape')
+    expect(page.locator('.history-record')).to_have_count(1)
     page.locator('.history-record input').check()
+    expect(page.locator('#removeChosen')).to_be_visible()
+    assert page.locator('.history-record input').bounding_box()['width'] <= 20
+    page.locator('#historyView').screenshot(path=str(output/'history-selected.png'),animations='disabled')
     page.locator('#removeChosen').click()
     page.locator('#confirmLibraryAction').click()
     expect(page.locator('#undoRemoval')).to_be_visible()
@@ -135,8 +144,31 @@ def main():
     expect(page.locator('.history-record')).to_have_count(1)
     assert video.read_bytes()==b'original fixture'
     assert page.evaluate("""async()=>!!(await postJSON('/history/existing',{urls:['https://example.com/test']})).copies['https://example.com/test']""")
-    for width in [1120,390]:
+    page.locator('#historySearch').fill('')
+    page.wait_for_timeout(400)
+    page.locator('#historyKind').select_option('audio')
+    expect(page.locator('.history-record')).to_have_count(0)
+    page.locator('#historyKind').select_option('')
+    expect(page.locator('.history-record')).to_have_count(1)
+    page.locator('#historyDays').select_option('7')
+    page.locator('#historyDays').select_option('0')
+    page.wait_for_timeout(300)
+    for width in [1440,1120,768,390]:
      page.set_viewport_size(dict(width=width,height=820))
+     for lang in ('en','es','fr','de','ru','pt','zh','ja','hi','tr'):
+      page.evaluate('lang=>setLanguage(lang)',lang)
+      assert page.evaluate('''() => {
+       const a=document.querySelector('#historyKind').getBoundingClientRect();
+       const b=document.querySelector('#historyDays').getBoundingClientRect();
+       return Math.abs(a.width-b.width)<1 && a.height===b.height && document.documentElement.scrollWidth<=innerWidth+1 &&
+         [...document.querySelectorAll('.history-record .feature-actions button')].every(el=>el.title && el.querySelector('i'));
+      }'''),(width,lang)
+     page.evaluate('document.activeElement.blur()')
+     if width==1120:
+      page.evaluate('paintTheme(true)')
+      page.locator('#historyView').screenshot(path=str(output/'history-light.png'),animations='disabled')
+      page.evaluate('paintTheme(false)')
+      page.locator('#historyView').screenshot(path=str(output/'history-dark.png'),animations='disabled')
      page.wait_for_timeout(300)
      page.screenshot(path=str(output/f'history-{width}.png'),full_page=True)
      assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
@@ -188,6 +220,7 @@ def main():
    page.evaluate('setLanguage("tr");paintTheme(false)')
    capture_help('start',page.locator('.download-studio'))
    page.locator('[data-workspace=guide]').click()
+   expect(page.locator('#replayWelcome')).to_have_count(0)
    expect(page.locator('.guide-section')).to_be_visible()
    expect(page.locator('[data-workspace=guide]')).to_have_attribute('aria-current','page')
    for topic in ['start','formats','playlist','queue','history','settings','troubleshooting']:
@@ -198,19 +231,68 @@ def main():
    expect(page.locator('#guideImageModal')).to_be_visible()
    page.keyboard.press('Escape')
    expect(page.locator('.guide-screenshot')).to_be_focused()
-   page.locator('#replayWelcome').click()
+   page.evaluate('openWelcome()')
    expect(page.locator('#welcomePosition')).to_contain_text('1 / 9')
    page.locator('#welcome-tab-queue').click()
    expect(page.locator('#welcomePosition')).to_contain_text('4 / 9')
    page.locator('#welcomeGuide').click()
    expect(page.locator('#guide-tab-queue')).to_have_attribute('aria-selected','true')
-   page.locator('#replayWelcome').click()
+   page.evaluate('openWelcome()')
    page.keyboard.press('Escape')
-   expect(page.locator('#replayWelcome')).to_be_focused()
+   expect(page.locator('#welcomeModal')).not_to_be_visible()
    page.screenshot(path=str(output/'guide.png'),full_page=True,animations='disabled')
    page.locator('[data-workspace=new]').click()
    expect(page.locator('#workspaceQueueStatus')).to_have_text('Bağlantı ekleyerek başla')
    page.screenshot(path=str(output/'dark.png'),full_page=True,animations="disabled")
+   expect(page.locator('#profileChoice,#profileName,#saveProfile,#profileSummary')).to_have_count(0)
+   expect(page.locator('#advancedOptions')).to_have_js_property('open',False)
+   expect(page.locator('#scheduledAt')).to_be_hidden()
+   page.evaluate('''() => {
+    window.powerCalls=[];
+    window.pywebview={api:{
+      arm_queue_action:async action=>{powerCalls.push(action);return false;},
+      poll_queue_action:async ()=>null
+    }};
+    window.dispatchEvent(new Event('pywebviewready'));
+   }''')
+   page.locator('#advancedOptions summary').click()
+   expect(page.locator('#advancedOptions summary')).to_contain_text('Gelişmiş seçenekler')
+   expect(page.locator('.download-studio #queuePower')).to_be_visible()
+   expect(page.locator('.queue-panel #queuePower')).to_have_count(0)
+   page.locator('#playlistLabel').click()
+   expect(page.locator('#playlistCheck')).to_be_checked()
+   page.locator('#playlistLabel').click()
+   page.locator('#subLabel').click()
+   expect(page.locator('#subCheck')).to_be_checked()
+   page.locator('#scheduledAt').fill('2035-03-04T15:30')
+   page.locator('#runLate').check()
+   page.locator('#queuePower').select_option('sleep')
+   assert not any(page.evaluate('powerCalls'))
+   page.locator('#advancedOptions summary').click()
+   expect(page.locator('#advancedCount')).to_have_text('3')
+   page.locator('#advancedOptions summary').click()
+   expect(page.locator('#scheduledAt')).to_have_value('2035-03-04T15:30')
+   page.locator('#queuePower').select_option('')
+   page.locator('#scheduledAt').fill('')
+   page.locator('#runLate').uncheck()
+   page.locator('#subLabel').click()
+   for width in [1440,1120,768,390]:
+    page.set_viewport_size(dict(width=width,height=850))
+    for lang in ('en','de','fr','es','pt','ru','zh','hi','ja','tr'):
+     page.evaluate('lang=>setLanguage(lang)',lang)
+     assert page.evaluate('''() => {
+      const panel=document.querySelector('#advancedOptions');
+      return panel.scrollWidth<=panel.clientWidth+1 && document.documentElement.scrollWidth<=innerWidth+1 &&
+       panel.querySelector('summary span').textContent.length>0;
+     }'''),(lang,width)
+    if width in (1120,390):
+     page.mouse.move(0,0)
+     page.locator('#advancedOptions').evaluate("el=>el.scrollIntoView({block:'center'})")
+     page.wait_for_timeout(300)
+     page.locator('#advancedOptions').screenshot(path=str(output/f'advanced-{width}.png'),animations='disabled')
+   page.set_viewport_size(dict(width=1120,height=850))
+   page.locator('#advancedOptions summary').click()
+   expect(page.locator('#advancedCount')).to_be_hidden()
    page.locator('[data-workspace=new]').click()
    expect(page.locator('#urlInput')).to_be_focused()
    page.locator('#urlInput').fill('https://example.com/browser-fixture')
@@ -402,12 +484,24 @@ def main():
    assert page.evaluate("document.querySelector('.studio-layout').getAnimations().length")>0
    page.evaluate("Promise.all(document.querySelector('.studio-layout').getAnimations().map(a=>a.finished))")
    page.locator('[data-workspace=new]').click()
+   page.evaluate('powerCalls.length=0')
+   page.locator('#advancedOptions summary').click()
+   page.locator('#queuePower').select_option('sleep')
+   page.locator('#scheduledAt').fill('2035-03-04T15:30')
+   page.locator('#runLate').check()
+   page.locator('#advancedOptions summary').click()
+   assert not any(page.evaluate('powerCalls'))
    # An accepted submission moves to the queue; pause and resume use the existing actions.
    page.locator('#urlInput').fill('https://example.com/submitted')
    page.locator('#dlBtn').click()
    expect(page.locator('.workspace-content')).to_have_attribute('data-view','queue')
    expect(page.locator('#queueContainer > .queue-item')).to_have_attribute('data-status','downloading')
    assert submissions[-1]['format']=='audio'
+   assert 'profile_name' not in submissions[-1]
+   assert submissions[-1]['scheduled_at']==page.evaluate("Date.parse('2035-03-04T15:30')/1000")
+   assert submissions[-1]['run_late'] is True
+   assert page.evaluate("powerCalls.filter(Boolean)") == ['sleep']
+   expect(page.locator('#queuePower')).to_have_value('')
    page.locator('.queue-pause').click()
    expect(page.locator('#queueContainer > .queue-item')).to_have_attribute('data-status','paused')
    page.locator('.queue-resume').click()
@@ -480,7 +574,7 @@ def main():
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'),f'History overflow at {width}'
     page.screenshot(path=str(output/f'history-{width}.png'),full_page=True,animations='disabled')
     page.locator('[data-workspace=guide]').click()
-   page.locator('#replayWelcome').click()
+   page.evaluate('openWelcome()')
    for width,height in [(900,750),(600,500),(390,844)]:
     page.set_viewport_size({'width':width,'height':height})
     box=page.locator('.welcome-card').bounding_box()
@@ -499,5 +593,5 @@ def main():
    browser.close()
   app.download_manager.close()
   (output/'result.json').write_text(json.dumps({'result':'passed','languages':10,'viewports':4,'page_errors':errors},indent=2),encoding='utf-8')
-  print('Workspace browser checks passed: first-run persistence, swipe/keyboard tour, replay/skip/Escape, illustrated guide/zoom, distinct queue view, draft preservation, submission/pause/resume, live filters/search, dialog focus, frame-stable themes, inline history, rapid navigation, 10 languages, responsive layouts; no page errors.')
+  print('Workspace browser checks passed: first-run persistence, swipe/keyboard tour, first-run only, advanced options, skip/Escape, illustrated guide/zoom, distinct queue view, draft preservation, submission/pause/resume, live filters/search, dialog focus, frame-stable themes, inline history, rapid navigation, 10 languages, responsive layouts; no page errors.')
 if __name__=='__main__': main()

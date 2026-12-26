@@ -10,6 +10,7 @@ function environment(responses=[]) {
     const get=id=>{if(!nodes.has(id))nodes.set(id,node());return nodes.get(id);};
     const context=vm.createContext({document:{getElementById:get,createElement:node},console,
         fetch:async(url,options)=>{calls.push({url,options});const response=responses.shift();assert.ok(response,`Unexpected ${url}`);return {ok:response.ok!==false,json:async()=>response};},
+        interfaceText:key=>key,libText:tr=>tr,toolButton:(title,onclick,icon)=>Object.assign(node(),{title,onclick,icon}),
         downloadQueue:[],managedQueueURLs:new Set(),setTimeout:()=>1,clearTimeout(){},
         setWorkspaceView:view=>views.push(view),
         showToast:message=>messages.push(message),resetUI(){},startProgressPolling(){},
@@ -52,6 +53,7 @@ function environment(responses=[]) {
     await e.run('openHistory()');
     assert.equal(e.views.at(-1),'history');
     const buttons=e.get('historyEntries').children[0].children[2].children;
+    assert.deepEqual(buttons.map(button=>button.icon),['play','folder-open','rotate-right']);
     assert.deepEqual(buttons.map(button=>button.disabled),[true,true,false]);
     assert.match(e.get('historyEntries').children[0].children[1].textContent,/taşınmış veya silinmiş/);
 

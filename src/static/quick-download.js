@@ -1,46 +1,66 @@
 let quickCommand = null;
-let savedProfiles = [];
 let clipboardEnabled = false;
 let clipboardCandidate = '';
 let previousClipboard = '';
 let consumingCommand = false;
-let profileRevision = 0;
+let optionRevision = 0;
 
 window.addEventListener('pywebviewready',()=>{
     const api = window.pywebview.api;
     if (!api.arm_queue_action) return;
     const select = document.getElementById('queuePower');
     const dialog = document.getElementById('powerCountdown');
-    select.hidden=false;
-    let timer;
+    document.getElementById('powerField').hidden=false;
+    let timer, revision=0;
     function cancel() {
+        revision++;
+        pendingPower=false;
         clearTimeout(timer);
         select.value='';
+        updateAdvancedCount();
         dialog.close();
-        api.arm_queue_action('');
+        api.arm_queue_action('').catch(()=>{});
     }
     dialog.querySelector('button').onclick=cancel;
     dialog.oncancel=cancel;
-    async function poll() {
+    async function poll(expected) {
         try {
             const visible = !document.hidden && (typeof addingLinks==='undefined'||!addingLinks) && !duplicateToken && !siteInspection && !companionIntent && !downloadQueue.length;
             const state = await api.poll_queue_action(visible);
+            if (expected!==revision) return;
             if (!state || state.action !== select.value) return cancel();
             if (state.remaining) {
                 dialog.querySelector('p').textContent=appMessage('power.'+state.action)+' · '+state.remaining+' s';
                 if (!dialog.open) dialog.showModal();
             }
-            timer=setTimeout(poll,500);
-        } catch (_) { cancel(); }
+            timer=setTimeout(()=>poll(expected),500);
+        } catch (_) { if(expected===revision) cancel(); }
     }
-    select.onchange=async()=>{
+    async function arm(){
+        const expected=++revision;
+        pendingPower=false;
         clearTimeout(timer);
         select.disabled=true;
         try {
-            if (await api.arm_queue_action(select.value)) await poll();
+            if (await api.arm_queue_action(select.value)) await poll(expected);
             else cancel();
-        } finally { select.disabled=false; }
+        } catch (_) { cancel(); }
+        finally { select.disabled=false; updateAdvancedCount(); }
+    }
+    select.onchange=()=>{
+        if(!select.value) return cancel();
+        // A new download must be accepted before Windows can confirm its queue.
+        if(!activeQueueURLs.size || downloadQueue.length || document.getElementById('urlInput').value.trim()){
+            revision++;
+            clearTimeout(timer);
+            if(timer) api.arm_queue_action('').catch(()=>{});
+            pendingPower=true;
+            updateAdvancedCount();
+            return;
+        }
+        return arm();
     };
+    armPendingPower=arm;
 });
 
 function clearQuickCommand() {
@@ -57,28 +77,32 @@ function quickCommandId(payload) {
     return quickCommand.id;
 }
 
-function describeProfile() {
-    const name = document.getElementById('profileChoice').value;
-    const profile = savedProfiles.find(entry=>entry.name===name);
-    const summary = document.getElementById('profileSummary');
-    summary.hidden = !profile;
-    summary.textContent = profile ? [name,profile.format,profile.quality,profile.audio_language,
-        profile.embed_subs ? profile.subtitle_language : '',profile.path].filter(Boolean).join(' · ') : '';
+let pendingPower=false;
+let armPendingPower;
+function updateAdvancedCount(){
+    const el=id=>document.getElementById(id);
+    const count=[el('playlistCheck').checked,el('subCheck').checked,el('scheduledAt').value,el('queuePower').value].filter(Boolean).length;
+    el('advancedCount').textContent=String(count);
+    el('advancedCount').hidden=!count;
 }
 
-function loadProfiles(settings) {
-    const choice = document.getElementById('profileChoice');
-    const selected = choice.value;
-    savedProfiles = Array.isArray(settings.profiles) ? settings.profiles : [];
-    choice.options.length = 1;
-    for (const profile of savedProfiles) choice.add(new Option(profile.name,profile.name));
-    choice.value = savedProfiles.some(p=>p.name===selected) ? selected : '';
+function finishAdvancedSubmission(status){
+    if(pendingPower){
+        if(status==='success') armPendingPower();
+        else {
+            pendingPower=false;
+            document.getElementById('queuePower').value='';
+        }
+    }
+    updateAdvancedCount();
+}
+
+function loadQuickSettings(settings){
     clipboardEnabled = settings.clipboard_opt_in === true;
-    describeProfile();
 }
 
 function idleComposer() {
-    return !downloadSubmitting && !duplicateToken && !addingLinks && !downloadQueue.length &&
+    return !pendingPower && !downloadSubmitting && !duplicateToken && !addingLinks && !downloadQueue.length &&
         !document.getElementById('urlInput').value.trim() && !document.getElementById('scheduledAt').value &&
         !document.getElementById('playlistCheck').checked && !siteInspection && !companionIntent;
 }
@@ -86,15 +110,14 @@ function idleComposer() {
 async function acceptQuickLink(url, download, id) {
     if (!idleComposer()) return;
     const input = document.getElementById('urlInput');
-    const revision = profileRevision;
-    const profile = document.getElementById('profileChoice').value;
+    const revision = optionRevision;
     setWorkspaceView('new');
     input.value = url;
     pastedMetadata.delete(url);
     quickCommand = id ? {id} : null;
     await refreshSourceQuality(true);
     const source = pastedMetadata.get(url)?.data;
-    if (revision !== profileRevision || input.value !== url || document.getElementById('profileChoice').value !== profile ||
+    if (revision !== optionRevision || input.value !== url ||
         !download || !source || source.is_live || source.is_playlist || source.content_scope==='preview' || source.source_status==='partial' ||
         siteInspection || companionIntent || downloadQueue.length) return;
     await startDownload();
@@ -125,25 +148,12 @@ async function inspectClipboard() {
 
 document.addEventListener('DOMContentLoaded',()=>{
     const el = id=>document.getElementById(id);
-    el('profileChoice').onchange = ()=>{
-        profileRevision++;
+    el('advancedOptions').onchange = ()=>{
+        optionRevision++;
         clearQuickCommand();
-        forgetCompanion();
-        if (siteInspection) siteInspection.downloadRequested=false;
-        describeProfile();
+        updateAdvancedCount();
     };
-    el('saveProfile').onclick = async()=>{
-        const name = el('profileName').value.trim();
-        if (!name) { el('profileName').focus(); return; }
-        try {
-            const data = await postJSON('/profiles/save',{name,format:el('formatValue').value,
-                quality:el('qualityValue').value,embed_subs:el('subCheck').checked,...selectedTracks()});
-            if (!data.profile) throw new Error();
-            loadProfiles({profiles:[...savedProfiles.filter(p=>p.name!==name),data.profile],clipboard_opt_in:clipboardEnabled});
-            el('profileChoice').value=name;
-            el('profileChoice').onchange();
-        } catch (_) { showToast(appMessage('settings_failed'),true); }
-    };
+    updateAdvancedCount();
     for (const button of ['clipDownload','clipOptions','clipDismiss']) {
         el(button).onclick = async()=>{
             const key = clipboardCandidate;
@@ -162,10 +172,10 @@ document.addEventListener('DOMContentLoaded',()=>{
     setInterval(async()=>{
         if (consumingCommand || !idleComposer()) return;
         consumingCommand=true;
-        const revision=profileRevision;
+        const revision=optionRevision;
         try {
             const {command} = await postJSON('/companion/command',{});
-            if (command && revision===profileRevision) await acceptQuickLink(command.url,true,command.id);
+            if (command && revision===optionRevision) await acceptQuickLink(command.url,true,command.id);
         } catch (_) { /* Desktop service may be restarting. */ }
         finally { consumingCommand=false; }
     },2000);

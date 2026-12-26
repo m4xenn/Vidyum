@@ -20,8 +20,11 @@ function localizeHistory(data) {
  const rows=[...document.querySelectorAll('#historyEntries .feature-row')];
  rows.forEach((row,index)=>{
   const entry=data.items[index];if(!entry)return;
-  row.querySelectorAll('.feature-actions button').forEach((button,i)=>{
-   if(i<3)button.textContent=interfaceText(['openFile','showFolder','downloadAgain'][i]);
+  row.querySelectorAll('.feature-actions button').forEach(button=>{
+   if(button.dataset.historyLabel){
+    button.title=interfaceText(button.dataset.historyLabel);
+    button.setAttribute('aria-label',button.title);
+   }
    else if(button.dataset.message)button.textContent=appMessage(button.dataset.message);
   });
   if(typeof localizeHistoryPreview==='function')localizeHistoryPreview(row);
