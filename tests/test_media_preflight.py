@@ -12,6 +12,21 @@ def movie(payload=b'payload',declared=None):
     return box(b'ftyp',b'isom0000')+box(b'moov',box(b'mvhd',mvhd))+(struct.pack('>I4sQ',1,b'mdat',declared) if declared else struct.pack('>I4s',len(payload)+8,b'mdat'))+payload
 
 class PreflightTests(unittest.TestCase):
+ def test_resume_rejects_full_response_wrong_offset_and_416(self):
+  import hashlib
+  from services.source_recovery import guard_resume
+  from types import SimpleNamespace
+  url='https://cdn.example/video.mp4'
+  info=dict(url=url,_representation={'size':100,'etag':hashlib.sha256(b'"same"').hexdigest()})
+  request=SimpleNamespace(url=url,headers={'Range':'bytes=50-'})
+  for status,interval in ((200,''),(206,'bytes 40-99/100'),(416,'bytes */100')):
+   response=Mock(status=status,headers={'Content-Range':interval,'ETag':'"same"'})
+   ydl=SimpleNamespace(urlopen=Mock(return_value=response))
+   guard_resume(ydl,info)
+   with self.assertRaisesRegex(ValueError,'Kısmi dosya korundu'):
+    ydl.urlopen(request)
+   response.close.assert_called_once()
+
  def test_non_public_source_is_not_downgraded_to_unknown(self):
   ydl=Mock();info={'url':'http://127.0.0.1/private.mp4','protocol':'http','ext':'mp4'}
   with patch('services.media_preflight.public_url',return_value=False),self.assertRaises(NonPublicMediaError):preflight_media(ydl,info)
@@ -55,7 +70,7 @@ class PreflightTests(unittest.TestCase):
   info={'id':'v','duration':120,'extractor_key':'EmbeddedMedia','url':'https://cdn.example/v?old','protocol':'https','ext':'mp4','language':'tr'}
   old=source_checkpoint(info);self.assertFalse(can_resume_embedded(old,dict(info,url='https://cdn.example/v?new')))
  def test_changed_signed_url_requires_same_strong_resource_tag_size_and_tracks(self):
-  representation={'resource':'origin-and-path-hash','etag':'strong-etag-hash','size':1000}
+  representation={'resource':'a'*64,'etag':'b'*64,'size':1000}
   info={'id':'v','duration':120,'extractor_key':'EmbeddedMedia','url':'https://cdn.example/v?old','protocol':'https','ext':'mp4','language':'tr','_representation':representation}
   old=source_checkpoint(info);renewed=dict(info,url='https://cdn.example/v?new')
   self.assertTrue(can_resume_embedded(old,renewed))

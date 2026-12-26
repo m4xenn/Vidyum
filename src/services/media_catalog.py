@@ -11,8 +11,11 @@ from services.track_selection import track_choices
 
 
 def estimate_size(info):
+    from services.source_quality import stream_size
+    if info.get('is_live'):
+        return None
     formats = info.get('requested_formats') or [info]
-    values = [item.get('filesize') or item.get('filesize_approx') for item in formats]
+    values = [stream_size(item, info.get('duration'))[0] for item in formats]
     return int(sum(values)) if values and all(isinstance(value, (int, float)) and value > 0 for value in values) else None
 
 
@@ -28,7 +31,12 @@ class MediaCatalog:
             self._prune()
             if len(self.cache) >= 1000:
                 self.cache.pop(next(iter(self.cache)))
+            organization = {key:info[key] for key in ('movie','release_year','series','season_number',
+                'episode_number','extractor_key','channel','artist') if type(info.get(key)) in (str,int)}
+            if info.get('media_type') == 'movie' and isinstance(info.get('title'), str):
+                organization.setdefault('movie',info['title'])
             self.cache[url] = (time.monotonic(), {'url': url, 'title': info.get('title') or 'Video',
+                'organization': organization,
                 'thumbnail': info.get('thumbnail') or '', 'media_key': media_key(url, info),
                 'total_bytes': estimate_size(info), 'duration': info.get('duration'), 'content_scope':info.get('content_scope','unknown'),
                 'source_status':info.get('source_status','unknown'), 'source_available_bytes':info.get('source_available_bytes'),
@@ -123,6 +131,11 @@ class MediaCatalog:
         if any(identity not in allowed for identity in identities):
             raise ValueError('Seçilen öğe kullanılamıyor.')
         return [allowed[identity] for identity in identities]
+
+    def pending_confirmation(self):
+        with self.lock:
+            self._prune()
+            return bool(self.plans or any(p['status']=='checking' for p in self.previews.values()))
 
     def plan(self, specs, options, source_urls=()):
         with self.lock:

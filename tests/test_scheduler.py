@@ -21,6 +21,84 @@ import app
 OPTIONS = {'format': 'video', 'quality': '720p', 'embed_subs': True}
 
 
+class ScheduleTests(unittest.TestCase):
+    def test_clock_jump_missed_schedule_and_shared_disk_budget(self):
+        from core.queue_manager import Job
+        from concurrent.futures import Future
+        from types import SimpleNamespace
+        manager = DownloadManager()
+        self.addCleanup(manager.close)
+        manager.mode,manager.manual='manual',3
+        manager.jobs=[Job('https://example.com/'+str(i),OPTIONS,str(ROOT),'',
+                      scheduled_at=5000,run_late=i>0,total_bytes=20*1024**2) for i in range(3)]
+        with patch('core.queue_manager.time.time',return_value=4000) as now, \
+                patch.object(manager.executor,'submit',side_effect=lambda *_:Future()) as start, \
+                patch('core.queue_manager.shutil.disk_usage',return_value=SimpleNamespace(free=90*1024**2)):
+            manager.tick()
+            start.assert_not_called()
+            now.return_value=9000
+            manager.tick()
+            self.assertEqual([j.status for j in manager.jobs],['paused','starting','queued'])
+            self.assertEqual(manager.jobs[1].scheduled_at,0)
+            now.return_value=4500
+            manager.tick()
+            start.assert_called_once()
+            manager.jobs[1].future=None
+            manager.jobs[1].status='paused'
+
+    def test_power_waits_for_persistence_and_cancels_on_new_work(self):
+        from services.queue_power import QueuePower
+        from core.queue_manager import Job
+        from unittest.mock import Mock
+        manager = DownloadManager()
+        self.addCleanup(manager.close)
+        manager.jobs = [Job('https://example.com/a', OPTIONS, '', '')]
+        now = [0]
+        actions = []
+        power = QueuePower(manager,lambda:False,lambda action:True,lambda:now[0],actions.append)
+        self.assertTrue(power.arm('sleep'))
+        manager.jobs[0].status = 'finished'
+        manager.jobs[0].workflow = dict(published=True,validated=True)
+        manager._persist = Mock()
+        self.assertIn('remaining',power.poll(True))
+        manager._persist.assert_called_once_with(required=True)
+        manager.jobs.append(Job('https://example.com/b',OPTIONS,'',''))
+        now[0] += 30
+        self.assertIsNone(power.poll(True))
+        self.assertFalse(actions)
+        self.assertTrue(power.arm('shutdown'))
+        manager.jobs[1].status='finished'
+        manager.jobs[1].workflow=dict(published=True,validated=True)
+        power.poll(True)
+        now[0]+=30
+        power.poll(True)
+        power.poll(True)
+        self.assertEqual(actions,['shutdown'])
+
+    def test_restart_order_priority_and_pause(self):
+        from services.download_store import DownloadStore
+        with tempfile.TemporaryDirectory() as folder:
+            store = DownloadStore(Path(folder)/'queue.db')
+            urls = ['https://example.com/a','https://example.com/b']
+            manager = DownloadManager(store=store)
+            manager.submit(urls, dict(OPTIONS, scheduled_at=int(time.time())+3600), folder)
+            second = manager.jobs[1].id
+            manager.reorder(second,'up')
+            manager.reorder(second,'priority')
+            manager.pause(urls[0])
+            manager.close()
+            manager = DownloadManager(store=store)
+            try:
+                manager.restore()
+                self.assertEqual(manager.jobs[0].id,second)
+                self.assertTrue(manager.jobs[0].priority)
+                self.assertEqual([j.status for j in manager.jobs],['queued','paused'])
+                self.assertTrue(all(j.future is None for j in manager.jobs))
+            finally:
+                manager.close()
+
+
+
 class AdaptiveTests(unittest.TestCase):
     def test_start_at_two(self):
         self.assertEqual(AdaptiveConcurrency(0).limit, 2)
@@ -199,7 +277,9 @@ class SchedulerTests(unittest.TestCase):
             raise RuntimeError('requested format missing')
         manager = self.manager(worker)
         manager.submit(['https://x/a'], OPTIONS, self.temp.name)
-        self.assertIn('requested format missing', manager.wait(5)['error'])
+        result = manager.wait(5)
+        self.assertEqual(result['items'][0]['error_code'], 'format_missing')
+        self.assertIn('Inspect the source again', result['error'])
 
     def test_resume_waits_for_old_worker(self):
         def worker(*_):

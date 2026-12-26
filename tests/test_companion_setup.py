@@ -27,6 +27,7 @@ class SetupTests(unittest.TestCase):
   for p in self.patches:p.start()
  def tearDown(self):
   for p in reversed(self.patches):p.stop()
+  setup.extension_bridge.installed=None
   self.tmp.cleanup()
  def test_explicit_consent_required_without_writes(self):
   for consent in (False,None,1,'true'):
@@ -62,9 +63,169 @@ class SetupTests(unittest.TestCase):
   b=ExtensionBridge();b.server=Mock();identity='a'*32
   b.exchange({'type':'poll','extension_id':identity,'version':'0.2.0'})
   self.assertTrue(b.client_connected(identity,'0.2.0'));self.assertFalse(b.client_connected(identity,'0.1.0'));self.assertFalse(b.client_connected('b'*32,'0.2.0'))
+
+ def test_live_disk_and_bundle_versions_are_independent(self):
+  bridge=ExtensionBridge();bridge.server=Mock()
+  with patch.object(setup,'extension_bridge',bridge),patch('services.extension_bridge.time.monotonic',return_value=100) as now:
+   state=setup.prepare('chrome',True)
+   identity,version,digest=bridge.installed
+   self.assertEqual((state['disk_version'],state['live_versions'],state['issue']),(version,[],''))
+   message=dict(type='poll',extension_id=identity,version='0.4.1')
+   bridge.exchange(message)
+   state=setup.status()
+   self.assertEqual(state['issue'],'reload')
+   self.assertEqual(state['live_versions'],['0.4.1'])
+   self.assertFalse(state['connected'])
+   now.return_value=109
+   self.assertFalse(setup.status()['issue'])
+   bridge.exchange(dict(message,version=version,host_digest='old'))
+   self.assertEqual(setup.status()['issue'],'reload')
+   bridge.exchange(dict(message,version=version,host_digest=digest))
+   self.assertEqual(setup.status()['issue'],'')
+   bridge.exchange(message)
+   self.assertEqual(set(setup.status()['live_versions']),{'0.4.1',version})
+   now.return_value=120
+   bridge.exchange(dict(message,extension_id='b'*32))
+   self.assertEqual(setup.status()['issue'],'manual')
+   self.assertFalse(setup.status()['connected'])
+
+ def test_repair_requires_managed_files_and_does_not_register(self):
+  with self.assertRaises(ValueError):setup.repair()
+  self.assertFalse(self.target.exists())
+  setup.prepare('edge',True)
+  values=self.registry.values.copy()
+  worker=self.target/'BrowserExtension/background.js'
+  worker.unlink()
+  state=setup.status()
+  self.assertTrue(state['can_repair'])
+  self.assertEqual(state['issue'],'repair')
+  with patch.dict(setup.extension_bridge.jobs,{'active':{}}),self.assertRaisesRegex(ValueError,'busy'):
+   setup.repair()
+  self.assertFalse(worker.exists())
+  state=setup.repair()
+  self.assertEqual(worker.read_bytes(),(setup.extension_source()/'background.js').read_bytes())
+  self.assertEqual(self.registry.values,values)
+  self.assertEqual(state['issue'],'')
+  self.assertFalse(state['connected'])
+
+ def test_unmanaged_and_newer_files_never_replaced(self):
+  setup.prepare('edge',True)
+  path=self.target/'BrowserExtension/manifest.json'
+  manifest=json.loads(path.read_bytes())
+  for change,issue in [({'key':'custom'},'manual'),({'version':'9.9.9'},'newer')]:
+   data=json.dumps(dict(manifest,**change)).encode()
+   path.write_bytes(data)
+   self.assertEqual(setup.status()['issue'],issue)
+   with self.assertRaises(ValueError):setup.repair()
+   with self.assertRaises(ValueError):setup.prepare('edge',True)
+   self.assertEqual(path.read_bytes(),data)
  def test_frozen_resources_resolve_without_source_checkout(self):
   with patch.object(setup.sys,'frozen',True,create=True),patch.object(setup.sys,'_MEIPASS',str(self.root),create=True):
    self.assertEqual(setup.extension_source(),self.root/'browser-extension');self.assertEqual(ORIGINAL_HOST_SOURCE(),self.root/'browser-bridge/VDPBrowserBridge.exe')
+
+ def test_versioned_worker_entry(self):
+  source=setup.extension_source()
+  manifest=json.loads((source/'manifest.json').read_bytes())
+  entry=manifest['background']['service_worker']
+  self.assertEqual(entry,'worker-'+manifest['version']+'.js')
+  self.assertTrue((source/entry).is_file())
+
+ def test_no_implicit_install_or_registration(self):
+  self.assertEqual(setup.sync_installed(),'absent')
+  self.assertFalse(self.target.exists())
+  setup.prepare('edge',True)
+  self.registry.values[setup.registry_path('edge')]='unrelated.json'
+  self.exe.write_bytes(b'new')
+  self.assertEqual(setup.sync_installed(),'absent')
+  self.assertNotEqual((setup.manifest_path().parent/'VDPBrowserBridge.exe').read_bytes(),b'new')
+
+ def test_upgrade_and_repeat(self):
+  setup.prepare('edge',True)
+  registrations=self.registry.values.copy()
+  folder=self.target/'BrowserExtension'
+  manifest=folder/'manifest.json'
+  data=json.loads(manifest.read_bytes())
+  data['version']='0.4.1'
+  manifest.write_text(json.dumps(data))
+  (folder/'background.js').write_bytes(b'old')
+  (folder/'custom').write_bytes(b'keep')
+  host=setup.manifest_path()
+  old=json.loads(host.read_bytes())
+  old['allowed_origins'].append('chrome-extension://'+'b'*32+'/')
+  host.write_text(json.dumps(old))
+  self.exe.write_bytes(b'new host')
+  self.assertEqual(setup.sync_installed(),'updated')
+  self.assertEqual(self.registry.values,registrations)
+  self.assertTrue(setup.registered('edge'))
+  self.assertFalse(setup.registered('chrome'))
+  self.assertEqual((folder/'custom').read_bytes(),b'keep')
+  self.assertEqual((folder/'background.js').read_bytes(),(setup.extension_source()/'background.js').read_bytes())
+  new=json.loads(host.read_bytes())
+  self.assertEqual(old['allowed_origins'],new['allowed_origins'])
+  self.assertEqual(Path(new['path']).read_bytes(),b'new host')
+  with patch.object(setup,'_replace',side_effect=AssertionError):
+   self.assertEqual(setup.sync_installed(),'current')
+  (folder/'content.js').unlink()
+  self.assertEqual(setup.sync_installed(),'updated')
+  self.assertTrue((folder/'content.js').exists())
+
+ def test_wrong_key_newer_or_redirected(self):
+  setup.prepare('chrome',True)
+  p=self.target/'BrowserExtension/manifest.json'
+  data=json.loads(p.read_bytes())
+  self.exe.write_bytes(b'new')
+  for fields,expected in [({'key':'other'},'unmanaged'),({'version':'9.0.0'},'newer')]:
+   p.write_text(json.dumps(dict(data,**fields)))
+   self.assertEqual(setup.sync_installed(),expected)
+  p.write_text(json.dumps(data))
+  host=setup.manifest_path()
+  old=json.loads(host.read_bytes())
+  old['path']=str(self.exe)
+  host.write_text(json.dumps(old))
+  with self.assertLogs(setup.__name__):
+   self.assertEqual(setup.sync_installed(),'retry')
+  self.assertFalse(setup.registered('chrome'))
+  self.assertEqual(self.exe.read_bytes(),b'new')
+
+ def test_locked_manifest_rolls_back_and_retries(self):
+  setup.prepare('brave',True)
+  host=setup.manifest_path()
+  original=host.read_bytes()
+  self.exe.write_bytes(b'new binary')
+  folder=self.target/'BrowserExtension'
+  (folder/'background.js').write_bytes(b'old')
+  (folder/'popup.js').unlink()
+  replace=setup.os.replace
+  def locked(src,dest):
+   if dest==host:raise PermissionError()
+   replace(src,dest)
+  with patch.object(setup.os,'replace',side_effect=locked),self.assertLogs(setup.__name__):
+   self.assertEqual(setup.sync_installed(),'retry')
+  self.assertIsNone(setup.extension_bridge.installed)
+  self.assertEqual((folder/'background.js').read_bytes(),b'old')
+  self.assertFalse((folder/'popup.js').exists())
+  self.assertEqual(host.read_bytes(),original)
+  self.assertTrue(setup.status()['can_repair'])
+  self.assertFalse(setup.repair()['can_repair'])
+  self.assertTrue((folder/'popup.js').exists())
+  self.assertEqual(setup.sync_installed(),'current')
+
+ def test_only_idle_known_old_clients_reload(self):
+  setup.prepare('chrome',True)
+  setup.sync_installed()
+  bridge=ExtensionBridge()
+  bridge.installed=setup.extension_bridge.installed
+  identity,version,digest=bridge.installed
+  msg=dict(type='poll',extension_id=identity,version=version,host_digest=digest)
+  self.assertNotIn('reload_companion',bridge.exchange(msg))
+  self.assertNotIn('reload_companion',bridge.exchange(dict(msg,version='9.0.0')))
+  self.assertNotIn('reload_companion',bridge.exchange(dict(msg,extension_id='a'*32,version='0.1.0')))
+  self.assertIn('reload_companion',bridge.exchange(dict(msg,host_digest='old')))
+  msg['version']='0.4.1'
+  self.assertIn('reload_companion',bridge.exchange(msg))
+  import time
+  bridge.jobs['busy']=dict(created=time.monotonic(),url='https://example.org')
+  self.assertNotIn('reload_companion',bridge.exchange(msg))
 
 class RouteTests(unittest.TestCase):
  @classmethod
@@ -79,5 +240,10 @@ class RouteTests(unittest.TestCase):
    response=self.client.post('/browser-companion/action',json={'action':'prepare','browser':'brave','consent':True})
    self.assertEqual(response.status_code,200);prepare.assert_called_once_with('brave',True)
  def test_non_json_rejected(self):self.assertEqual(self.client.post('/browser-companion/action',data='x').status_code,403)
+ def test_repair_waits_for_idle_app(self):
+  with patch('app.media_download_active',return_value=True),patch.object(setup,'repair') as repair:
+   response=self.client.post('/browser-companion/action',json={'action':'repair'})
+   self.assertEqual(response.status_code,409)
+   repair.assert_not_called()
  def test_invalid_action(self):self.assertEqual(self.client.post('/browser-companion/action',json={'action':'execute','browser':'brave'}).status_code,400)
 if __name__=='__main__':unittest.main()

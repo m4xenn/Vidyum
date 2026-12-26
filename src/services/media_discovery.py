@@ -103,16 +103,39 @@ DISCOVERY_SNAPSHOT = r"""(() => {
      } catch(_) {}
      for(const frame of [...doc.querySelectorAll('iframe')].slice(0,12)) {
        if(isAd(frame))continue;
-       const rect=frame.getBoundingClientRect(),src=absolute(frame.getAttribute('data-src') || frame.getAttribute('src') || '',base);
-       if(!frame.getAttribute('data-src') && !frame.getAttribute('src')) continue;
+       const rect=frame.getBoundingClientRect(),active=(frame.getAttribute('src')||'').trim();
+       // A server switch can leave the initial lazy URL in data-src.
+       const raw=active&&active!=='about:blank'?active:frame.getAttribute('data-src');
+       if(!raw)continue;
+       const src=absolute(raw,base);
        if(rect.width<100 || rect.height<60 || /(?:doubleclick|googlesyndication|recaptcha|hcaptcha)/i.test(src)) continue;
        try {if(frame.contentWindow.document) scan(frame.contentWindow,depth+1)} catch(_) {}
-       embeds.push({url:src,parent:win.location.href,area:rect.width*rect.height});
+       const playerFrame=depth===0 && active && active!=='about:blank' && visible(frame) &&
+         win.getComputedStyle(frame).opacity!=='0' && frame.closest('.player-container,[data-player-region]');
+       embeds.push({url:src,parent:win.location.href,area:rect.width*rect.height,player_frame:Boolean(playerFrame)});
      }
    } catch(_) {}
  }
  scan(window);
- return {title:document.querySelector('h1')?.textContent || document.title,
+function episodeHeading(href,heading,pageTitle){
+ const path=href.match(/^https:\/\/www\.hdfilmizle\.live\/dizi\/[a-z0-9-]{1,180}\/sezon-(\d{1,3})\/bolum-(\d{1,4})\/$/);
+ if(!path)return heading;
+ const suffix=' | Dizi izle';
+ if(!pageTitle.endsWith(suffix))return heading;
+ const title=pageTitle.slice(0,-suffix.length);
+ if(!title.endsWith(' '+path[1]+'. Sezon '+path[2]+'. Bölüm'))return heading;
+ // The migrated H1 adds the original-language title after the episode.
+ const local=title.replace(/\. Bölüm$/,' Bölüm');
+ return heading===local||heading.startsWith(local+' ')?title:heading;
+}
+ const errorTitle=document.title.trim();
+ const errorPage=/^(404 Not Found|410 Gone|502 Bad Gateway|503 Service Unavailable|504 Gateway Timeout)$/i.test(errorTitle) &&
+   (document.body?.innerText||'').trim().replace(/\s+/g,' ').replace(/ nginx(?:\/[\d.]+)?$/i,'')===errorTitle;
+ const moved=!media.length&&!players.length&&!embeds.length&&
+   /^yeni site adresimize girmek için tıklayın[.!]?$/i.test((document.body?.innerText||'').trim().replace(/\s+/g,' '));
+ const notice=moved&&document.links?.length===1?document.links[0].href:null;
+ const heading=document.querySelector('h1')?.textContent || document.title;
+ return {title:episodeHeading(location.href,heading.trim().replace(/\s+/g,' '),errorTitle),player_moved:moved,error_page:errorPage,notice,
    thumbnail:document.querySelector('meta[property="og:image"]')?.content || '',
    url:location.href,media,embeds,players,ad_pending,watch_pages:(__WATCH_PAGE_LINKS__)(window),deferred_app:document.visibilityState==='hidden' && Boolean(document.querySelector('script[src*="/_next/static/"]')),verification,drm,user_agent:navigator.userAgent,
    interaction:ad_pending || media.length>0 || Boolean(document.querySelector('[class*="jwplayer"],iframe[src*="captcha"],input[type="password"]')) ||

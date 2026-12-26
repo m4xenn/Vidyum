@@ -6,12 +6,16 @@ import threading
 import time
 
 PHASES={'searching_regions','browser_extension','finding_player','starting_player','validating_source','waiting_server','refreshing_source','downloading','postprocess','security_check','security_scan','saving_file','quality_check','preview','recovering_file','ready','error'}
+DIAGNOSTIC_STAGES = {'browser_extension': 'browser', 'starting_player': 'playback',
+                     'validating_source': 'metadata', 'downloading': 'download',
+                     'postprocess': 'postprocess', 'quality_check': 'output',
+                     'saving_file': 'disk'}
 _current=ContextVar('source_operation',default=None)
 _browser_slots=threading.BoundedSemaphore(2)
 
 
 class SourceOperation:
-    def __init__(self,progress=None,retain=False,cancelled=None):
+    def __init__(self,progress=None,retain=False,cancelled=None,url=''):
         self.progress=progress or (lambda code:None)
         self.retain=retain
         self.releases=[]
@@ -19,6 +23,7 @@ class SourceOperation:
         self.lock=threading.RLock()
         self.browser_held=False
         self.transferred=False
+        self.url=url
     def acquire_browser(self):
         if self.browser_held:return
         if self.cancelled():
@@ -34,6 +39,9 @@ class SourceOperation:
             self.browser_held=False;_browser_slots.release()
         with self.lock:self.releases.append(release_slot)
     def stage(self,code):
+        if self.url and code in DIAGNOSTIC_STAGES:
+            from services.diagnostics import diagnostic_stage
+            diagnostic_stage(DIAGNOSTIC_STAGES[code], self.url)
         if code in PHASES:self.progress(code)
     def release(self):
         with self.lock:callbacks,self.releases=self.releases,[]
@@ -49,8 +57,8 @@ def report_stage(code):
 
 
 @contextmanager
-def source_operation(progress=None,retain=False,cancelled=None):
-    operation=SourceOperation(progress,retain,cancelled)
+def source_operation(progress=None,retain=False,cancelled=None,url=''):
+    operation=SourceOperation(progress,retain,cancelled,url)
     token=_current.set(operation)
     try:
         yield operation

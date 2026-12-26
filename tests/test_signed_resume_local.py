@@ -40,9 +40,9 @@ class SignedResumeTests(unittest.TestCase):
   info=dict(id='fixture',title='Fixture',url=self.origin+'?token='+token,duration=4,vcodec='h264',acodec='aac',ext='mp4',protocol='http',extractor_key='EmbeddedMedia')
   with patch('services.media_preflight.public_url',return_value=True),YoutubeDL({'quiet':True}) as ydl:preflight_media(ydl,info)
   self.assertEqual(info['source_status'],'container_checked');return info
- def run_case(self,name,token,expected):
+ def run_case(self,name,token,expected,fraction=.5):
   folder=self.base/name;folder.mkdir();output=folder/'output.mp4';partial=folder/'output.mp4.part'
-  middle=len(self.body)//2;partial.write_bytes(self.body[:middle]);before=self.inspected('old');after=self.inspected(token)
+  middle=int(len(self.body)*fraction);partial.write_bytes(self.body[:middle]);before=self.inspected('old');after=self.inspected(token)
   errors=[];completed=[];first=len(self.requests)
   with patch('services.site_resolver.extract_media_info',return_value=after):
    success=_download_single('https://watch.example/signed-'+name,dict(quiet=True,format='best',outtmpl=str(output),ffmpeg_location=str(self.bin),ignoreerrors=False),str(folder),dict(format='video',_resume_target=True,_source_signature=source_checkpoint(before),_error=errors.append,_completed=completed.append))
@@ -53,5 +53,7 @@ class SignedResumeTests(unittest.TestCase):
    self.assertFalse(output.exists());self.assertEqual(partial.read_bytes(),self.body[:middle]);self.assertFalse(completed);self.assertEqual(self.requests[first:],[])
  def test_same_strong_etag_resumes_exact_bytes_with_new_query(self):self.run_case('same','new',True)
  def test_changed_representation_preserves_partial_without_transfer(self):self.run_case('changed','changed',False)
+ def test_early_resume(self):self.run_case('early','new',True,.1)
+ def test_late_resume(self):self.run_case('late','new',True,.9)
 
 if __name__=='__main__':unittest.main()

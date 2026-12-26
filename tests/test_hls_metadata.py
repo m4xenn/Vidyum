@@ -33,9 +33,31 @@ class HlsEvidenceTests(unittest.TestCase):
   ydl=Mock();ydl.params={};response=ydl.urlopen.return_value.__enter__.return_value if hasattr(ydl.urlopen.return_value,'__enter__') else None
   from unittest.mock import MagicMock
   response=Mock();response.url='https://cdn.example/master';response.read.return_value=b'#EXTM3U\n#EXT-X-KEY:METHOD=SAMPLE-AES,KEYFORMAT="com.widevine",URI="https://license.example/SENSITIVE"'
+  response.read.side_effect=[response.read.return_value,b'']
   cm=MagicMock();cm.__enter__.return_value=response;ydl.urlopen.return_value=cm
   with patch('services.media_discovery.public_url',return_value=True),self.assertRaises(ProtectedMediaError) as caught:extract_hls(ydl,response.url,'id','Title')
   self.assertEqual(ydl.urlopen.call_count,1);self.assertNotIn('SENSITIVE',str(caught.exception));self.assertEqual(error_code(caught.exception),'drm')
+ def test_large_vod_with_real_queue_reader(self):
+  from core.bandwidth import BudgetReader,BandwidthBudget
+  from services.hls_metadata import read_bounded
+  import io
+  sizes=[]
+  body=b'#EXTM3U\n'+b'#EXTINF:5,\nsegment.ts\n'*10000+b'#EXT-X-ENDLIST\n'
+  reader=BudgetReader(io.BytesIO(body),BandwidthBudget(),lambda:False,sizes.append)
+  evidence=inspect_hls(read_bounded(reader,MAX_MANIFEST_BYTES+1))
+  self.assertEqual(evidence['duration'],50000)
+  self.assertFalse(evidence['is_live'])
+  self.assertGreater(len(sizes),1)
+  self.assertEqual(sum(sizes),len(body))
+ def test_short_reads_respect_size_and_cancellation(self):
+  from core.bandwidth import BudgetReader,BandwidthBudget,DownloadPaused
+  from services.hls_metadata import read_bounded
+  import io
+  raw=io.BytesIO(b'a'*200000)
+  self.assertEqual(len(read_bounded(raw,256)),256)
+  self.assertEqual(raw.tell(),256)
+  reader=BudgetReader(raw,BandwidthBudget(),lambda:raw.tell()>65536,lambda n:None)
+  with self.assertRaises(DownloadPaused):read_bounded(reader,MAX_MANIFEST_BYTES+1)
  def test_file_permissions_separate_from_drm(self):
   self.assertEqual(error_code(PermissionError('locked')),'file_access_denied')
   self.assertEqual(error_code('[WinError 5] access is denied'),'file_access_denied')

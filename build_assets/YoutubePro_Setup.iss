@@ -36,6 +36,8 @@ ArchitecturesAllowed=x64compatible
 [Files]
 Source: "{#ProjectRoot}\dist\YoutubePro\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#ProjectRoot}\build_assets\app-update.ps1"; DestDir: "{app}"; Flags: ignoreversion
+; The stable host can be running during setup. Its PowerShell script carries update logic.
+Source: "{#ProjectRoot}\dist\Updater\VidyumUpdateHost.exe"; DestDir: "{app}"; Flags: onlyifdoesntexist
 
 [Icons]
 Name: "{group}\Vidyum"; Filename: "{app}\YoutubePro.exe"
@@ -52,11 +54,12 @@ Type: dirifempty; Name: "{autoprograms}\Video Downloader Pro"
 Name: "desktopicon"; Description: "Masaüstüne kısayol oluştur"; GroupDescription: "Ek Kısayollar:"
 
 [Run]
-Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File ""{app}\app-update.ps1"" Register"; Flags: runhidden; Check: ShouldRegisterUpdateTask
+Filename: "{app}\YoutubePro.exe"; Parameters: "--sync-companion"; Flags: runhidden runasoriginaluser waituntilterminated; Check: IsPerUserInstall
+Filename: "{app}\VidyumUpdateHost.exe"; Parameters: "Register"; Flags: runhidden; Check: ShouldRegisterUpdateTask
 Filename: "{app}\YoutubePro.exe"; Description: "Vidyum'u başlat"; Flags: nowait postinstall skipifsilent runasoriginaluser; Check: ShowLaunchOption
 
 [UninstallRun]
-Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File ""{app}\app-update.ps1"" Unregister"; Flags: runhidden; RunOnceId: "VidyumBackgroundUpdate"; Check: IsPerUserInstall
+Filename: "{app}\VidyumUpdateHost.exe"; Parameters: "Unregister"; Flags: runhidden; RunOnceId: "VidyumBackgroundUpdate"; Check: IsPerUserInstall
 
 [Code]
 const
@@ -76,7 +79,7 @@ end;
 
 function ShouldRegisterUpdateTask(): Boolean;
 begin
-  Result := IsPerUserInstall and not LegacyMigration and (ExpandConstant('{param:VIDYUMUPDATE|0}') <> '1');
+  Result := IsPerUserInstall and not LegacyMigration;
 end;
 
 function ShowLaunchOption(): Boolean;
@@ -237,8 +240,7 @@ var
   NotesDir: String;
 begin
   if (CurStep <> ssPostInstall) or not LegacyMigration then Exit;
-  Ready := Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
-    '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + ExpandConstant('{app}\app-update.ps1') + '" Register',
+  Ready := Exec(ExpandConstant('{app}\VidyumUpdateHost.exe'), 'Register',
     '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0);
   if Ready then
   begin

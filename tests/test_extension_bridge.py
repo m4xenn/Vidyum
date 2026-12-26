@@ -6,6 +6,34 @@ sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]/'src'))
 from services.extension_bridge import ExtensionBridge
 
 class BridgeTests(unittest.TestCase):
+ def test_navigation_hint_is_scoped_and_does_not_stop_success(self):
+  url='https://example.com/watch'
+  job=self.b.jobs['job']=dict(url=url,created=time.monotonic(),event=threading.Event())
+  m=dict(type='navigation_hint',id='job',page=url,reason='page_redirect')
+  for bad in (dict(page=url+'/other'),dict(id='other'),dict(reason='unexpected'),dict(reason=['ad_filter'])):
+   self.b.exchange(m|bad)
+  self.assertNotIn('navigation_hint',job)
+  self.b.exchange(m)
+  self.assertFalse(job['event'].is_set())
+  self.assertEqual(job['navigation_hint'],'page_redirect')
+  self.b.exchange(m|dict(reason='redirect_filter'))
+  self.b.exchange(m|dict(reason='client_blocked'))
+  self.assertEqual(job['navigation_hint'],'redirect_filter')
+  with patch('services.extension_bridge.public_url',return_value=True):
+   self.b.exchange(dict(type='result',id='job',page=url,source='https://cdn.example/movie.mp4'))
+  self.assertTrue(job['event'].is_set())
+  self.assertTrue(job['result'])
+
+ def test_navigation_hint_only_replaces_timeout(self):
+  from services.diagnostics import NavigationIssue,error_code
+  url='https://example.com/watch'
+  for reason in ('page_redirect','client_blocked','ad_filter','redirect_filter'):
+   self.b.jobs['job']=dict(url=url,created=time.monotonic(),event=threading.Event(),navigation_hint=reason)
+   with patch.object(self.b,'available',return_value=True),patch('services.extension_bridge.public_url',return_value=True):
+    with self.assertRaises(NavigationIssue) as raised:self.b.resolve(url,timeout=0)
+    self.assertEqual(error_code(raised.exception),reason)
+   self.assertFalse(self.b.jobs)
+
  def test_simultaneous_inspections_share_one_browser_job(self):
   results=[];failures=[]
   def resolve():
@@ -36,6 +64,78 @@ class BridgeTests(unittest.TestCase):
   with self.assertRaises(ValueError):self.b.request_focus('https://example.com/other')
   self.b.request_focus('https://example.com/watch');self.assertEqual(self.b.exchange({'type':'poll'})['jobs'][0]['focus_seq'],1)
   self.b.request_focus('https://example.com/watch');self.assertEqual(self.b.exchange({'type':'poll'})['jobs'][0]['focus_seq'],2)
+ def test_player_notice_requires_exact_migration_and_retains_identity(self):
+  original='https://www.hdfilmizle.to/dizi/test/sezon-1/bolum-1/'
+  target=original.replace('.to/','.vip/')
+  job=self.b.jobs['j']=dict(created=time.monotonic(),url=original,event=threading.Event())
+  msg=dict(type='episode_notice',id='j',page=original,notice=target,title='Test episode')
+  with patch('services.extension_bridge.public_url',return_value=True):
+   for bad in (dict(title=''),dict(page=target),dict(notice=target+'?x'),dict(notice=target.replace('bolum-1','bolum-2'))):
+    self.b.exchange(msg|bad)
+    self.assertEqual(job['url'],original)
+   self.assertEqual(self.b.exchange(msg)['jobs'][0]['expected_title'],'Test episode')
+   self.assertEqual(job['url'],target)
+   self.b.request_focus(original)
+   self.assertEqual(job['focus_seq'],1)
+   self.b.exchange(msg|dict(title='Another episode'))
+   self.assertEqual(job['expected_title'],'Test episode')
+   with self.assertRaises(ValueError):
+    self.b.exchange(dict(type='result',id='j',page=original,source='https://cdn.example/test.mp4'))
+   self.assertFalse(job['event'].is_set())
+   self.b.exchange(dict(type='navigation_failed',id='j',page=target))
+   self.assertTrue(job['event'].is_set())
+ def test_moved_document_requires_exact_destination_and_identity(self):
+  target='https://www.hdfilmizle.vip/dizi/test/sezon-1/bolum-1/'
+  live=target.replace('.vip/','.live/')
+  job=self.b.jobs['j']=dict(created=time.monotonic(),url=target,expected_title='Test episode',event=threading.Event())
+  msg=dict(type='result',id='j',page=target,document_title='Test episode',document_url=live,preview=False,source='https://cdn.example/file.mp4')
+  with patch('services.extension_bridge.public_url',return_value=True):
+   for other in [live+'?session=x',live+'#x',live.replace('.live/','.live.other/'),live.replace('bolum-1','bolum-2'),live.replace('https:','http:')]:
+    with self.assertRaises(ValueError):self.b.exchange(msg|dict(document_url=other))
+   for bad in [dict(preview=True),dict(document_title='Other')]:
+    with self.assertRaises(ValueError):self.b.exchange(msg|bad)
+   self.assertFalse(job['event'].is_set())
+   self.b.exchange(msg)
+   self.assertEqual(job['result']['embed'],live)
+   self.assertEqual(job['result']['source_headers'][msg['source']]['Referer'],live)
+
+ def test_failed_navigation_distinguishes_moved_from_original(self):
+  from services.diagnostics import error_code
+  for moved in (False,True):
+   url='https://example.com/a'
+   original='https://example.com/old' if moved else url
+   title='Test episode' if moved else None
+   event=threading.Event();event.set()
+   self.b.jobs['j']=dict(created=time.monotonic(),url=url,original_url=original,expected_title=title,event=event,failed=True)
+   with patch.object(self.b,'available',return_value=True),patch('services.extension_bridge.public_url',return_value=True):
+    with self.assertRaises(ValueError) as caught:self.b.resolve(url,timeout=1,expected_title=title,original_url=original)
+   self.assertEqual(error_code(caught.exception),'episode_connection' if moved else 'network_error')
+   self.assertFalse(self.b.jobs)
+ def test_terminal_navigation_error_requires_matching_page(self):
+  job=self.b.jobs['j']=dict(created=time.monotonic(),url='https://example.com/a',event=threading.Event())
+  msg=dict(type='navigation_failed',id='j',page='https://example.com/b')
+  self.assertEqual(len(self.b.exchange(msg)['jobs']),1)
+  self.assertFalse(job['event'].is_set())
+  msg['page']=job['url']
+  self.assertEqual(self.b.exchange(msg)['jobs'],[])
+  self.assertTrue(job['event'].is_set())
+  self.assertTrue(job['failed'])
+ def test_moved_episode_checks_top_document_and_rejects_preview(self):
+  original='https://example.com/1'
+  target='https://new.example.com/1'
+  job=self.b.jobs['j']=dict(created=time.monotonic(),url=target,expected_title='Episode 1',original_url=original,event=threading.Event())
+  self.b.request_focus(original)
+  outgoing=self.b.exchange({'type':'poll'})['jobs'][0]
+  self.assertEqual(outgoing['expected_title'],'Episode 1')
+  self.assertEqual(outgoing['focus_seq'],1)
+  msg=dict(type='result',id='j',page=target,source='https://cdn.example/movie.mp4',document_url=target,document_title='Episode 1',preview=False)
+  with patch('services.extension_bridge.public_url',return_value=True):
+   for changes in (dict(document_url=original),dict(document_title='Episode 2'),dict(document_title=None),dict(preview=True)):
+    with self.assertRaises(ValueError):self.b.exchange(dict(msg,**changes))
+    self.assertFalse(job['event'].is_set())
+   self.b.exchange(msg)
+   self.assertEqual(job['result']['title'],'Episode 1')
+   self.assertTrue(job['event'].is_set())
  def test_unauthorized(self):
   with self.assertRaises(HTTPError) as e:self.request({},token='wrong')
   self.assertEqual(e.exception.code,403)
@@ -60,6 +160,17 @@ class BridgeTests(unittest.TestCase):
   t,result,j=self.job()
   with patch('services.extension_bridge.public_url',return_value=True):self.request({'type':'result','id':j['id'],'page':j['url'],'source':'https://example.com/video.m3u8','kind':'hls'})
   t.join(3);self.assertEqual(result[0]['discovery_method'],'extension');self.assertNotIn('Cookie',result[0]['source_headers'][result[0]['stream']]);self.assertFalse(self.b.jobs)
+ def test_embedded_origin_only(self):
+  self.b.jobs['id']={'url':'https://movie.example/watch','created':time.monotonic(),'event':threading.Event()}
+  msg=dict(type='result',id='id',page='https://movie.example/watch',source='https://cdn.example/film.mpd',kind='dash')
+  with patch('services.extension_bridge.public_url',side_effect=lambda url,resolve: url in (msg['source'],'https://player.example')):
+   for invalid in ['https://player.example/embed?token=x','https://user@player.example','http://127.0.0.1','https://private.example','https://player.example\r\nCookie:x']:
+    with self.assertRaises(ValueError):self.b.exchange(dict(msg,playerOrigin=invalid))
+   self.b.exchange(dict(msg,playerOrigin='https://player.example'))
+  data=self.b.jobs['id']['result']
+  self.assertEqual(data['source_headers'][msg['source']],{'Referer':'https://player.example/'})
+  self.assertEqual(data['embed'],msg['page'])
+  self.assertEqual(data['source_types'][msg['source']],'dash')
  def test_bad_page_and_private(self):
   self.b.jobs['id']={'url':'https://example.com','created':time.monotonic(),'event':threading.Event()}
   for page,source in [('https://evil.example','https://example.com/a'),('https://example.com','http://127.0.0.1/a')]:
@@ -78,6 +189,29 @@ class BridgeTests(unittest.TestCase):
    self.assertEqual(resolver.details('https://example.com/watch'),data)
    self.assertEqual(resolver.details('https://example.com/watch'),data)
    self.assertEqual(resolve.call_count,1);browser.discover.assert_not_called()
+ def test_supported_verification_stays_in_desktop(self):
+  from services.site_resolver import extract_media_info
+  from services.site_browser import BrowserRequired
+  for prompt in (BrowserRequired('token',verification=True),BrowserRequired('token',player_moved=True)):
+   with patch('services.site_resolver.site_resolver.extract',side_effect=prompt),patch('services.extension_bridge.extension_bridge.available',return_value=True),patch('services.generic_resolver.generic_resolver.extract') as fallback:
+    with self.assertRaises(BrowserRequired):extract_media_info(None,'https://www.fullhdfilmizlesene.now/film/example/')
+    fallback.assert_not_called()
+
+ def test_automatic_wait_extends_only_on_focus(self):
+  url='https://example.com/watch'
+  for focused,expected in [(False,30),(True,120)]:
+   clock=[0]
+   def wait(seconds):
+    if focused and clock[0]==0:self.b.request_focus(url)
+    clock[0]+=10
+    return False
+   with patch.object(self.b,'available',return_value=True),patch('services.extension_bridge.public_url',return_value=True),patch('services.extension_bridge.time') as fake,patch('services.extension_bridge.threading.Event') as event:
+    fake.monotonic.side_effect=lambda:clock[0]
+    event.return_value.wait.side_effect=wait
+    with self.assertRaises(ValueError):self.b.resolve(url,automatic=True)
+    self.assertEqual(clock[0],expected)
+    self.assertFalse(self.b.jobs)
+
  def test_supported_interaction_uses_extension(self):
   from services.site_resolver import extract_media_info
   from services.site_browser import BrowserRequired

@@ -32,6 +32,10 @@ cookies*.txt
 .DS_Store
 Thumbs.db
 
+# Separate Git checkout used for publishing
+source-sync/
+backups/
+
 # Isolated native site inspection tests
 site-preview-*/
 

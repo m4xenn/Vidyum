@@ -18,12 +18,26 @@ def register(url):
     return '/safe-thumbnails/'+identity+'.jpg'
 
 
+def youtube_covers(url):
+    from services.download_store import media_key
+    import re
+    if not isinstance(url,str):return []
+    try:key=media_key(url)
+    except ValueError:return []
+    if not re.fullmatch(r'youtube:[A-Za-z0-9_-]{11}',key):return []
+    return [f'https://i.ytimg.com/vi/{key[8:]}/{size}.jpg' for size in ('hqdefault','mqdefault','default')]
+
+
 def sanitize(data,depth=0):
     changed=False
     if depth>10:return False
     if isinstance(data,dict):
         value=data.get('thumbnail')
-        if isinstance(value,str) and value and not value.startswith(('/previews/','/safe-thumbnails/','/static/')):
+        covers=youtube_covers(data.get('url')) if 'thumbnail' in data else []
+        if covers and not (isinstance(value,str) and value.startswith('/previews/')):
+            data['thumbnail']=register(covers[0])
+            changed=True
+        elif isinstance(value,str) and value and not value.startswith(('/previews/','/safe-thumbnails/','/static/')):
             data['thumbnail']=register(value);changed=True
         for value in data.values():changed=sanitize(value,depth+1) or changed
     elif isinstance(data,list):
@@ -39,6 +53,20 @@ def render(identity):
             _cache.move_to_end(identity);return _cache[identity]
         url=_urls.get(identity)
     if not url:return None
+    variants=[url]
+    if url.startswith('https://i.ytimg.com/vi/') and url.endswith('/hqdefault.jpg'):
+        variants.extend(url.rsplit('/',1)[0]+'/'+size+'.jpg' for size in ('mqdefault','default'))
+    for variant in variants:
+        result=_fetch(variant,pin_requests_session,requests)
+        if result:
+            with _lock:
+                _cache[identity]=result
+                while len(_cache)>256:_cache.popitem(last=False)
+            return result
+    return None
+
+
+def _fetch(url,pin_requests_session,requests):
     try:
         deadline=time.monotonic()+10
         with pin_requests_session(requests.Session()) as session:
@@ -57,10 +85,6 @@ def render(identity):
             if image.width*image.height>20_000_000:return None
             image.thumbnail((480,480));image=image.convert('RGB')
             output=io.BytesIO();image.save(output,format='JPEG',quality=82)
-        result=output.getvalue()
-        with _lock:
-            _cache[identity]=result
-            while len(_cache)>64:_cache.popitem(last=False)
-        return result
+        return output.getvalue()
     except Exception:
         return None

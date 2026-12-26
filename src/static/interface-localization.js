@@ -46,9 +46,10 @@ function localizePlaylist() {
  document.getElementById('playlistCount').textContent=interfaceText('playlistCount',{selected:playlistChosen.size,total:playlistPreview.entries.filter(entry=>entry.available).length});
 }
 function localizeQueueRow(row) {
- const labels={'.queue-pause':'pause','.queue-resume':row.dataset.status==='error'?'retry':'resume','.queue-remove':'remove','.queue-copy-error':'diagCopy'};
+ const labels={'.queue-pause':'pause','.queue-resume':row.dataset.status==='error'?'retry':'resume','.queue-remove':'remove','.queue-copy-error':'diagShow'};
  Object.entries(labels).forEach(([selector,key])=>{const button=row.querySelector(selector);button.title=interfaceText(key);button.setAttribute('aria-label',button.title);});
 }
+let percentFormatter,percentLanguage;
 function localizeProgress(data) {
  interfaceProgressState=data;
  for(const item of data.items || []) {
@@ -62,7 +63,11 @@ function localizeProgress(data) {
   if(['starting','downloading','converting'].includes(item.status) && ['security_check','security_scan','saving_file'].includes(item.phase))row.querySelector('.q-speed').textContent=appMessage('phase.'+item.phase);
   if(item.status==='finished' && item.security_status==='unavailable')row.querySelector('.q-speed').textContent=interfaceText('finished')+' · '+appMessage('security.unavailable');
   if(['blocked','review'].includes(item.security_status))row.querySelector('.queue-resume').style.display='none';
-  row.querySelector('.q-percent').textContent=new Intl.NumberFormat(currentLang,{style:'percent',maximumFractionDigits:0}).format((item.percent || 0)/100);
+  if(percentLanguage!==currentLang){
+   percentFormatter=new Intl.NumberFormat(currentLang,{style:'percent',maximumFractionDigits:0});
+   percentLanguage=currentLang;
+  }
+  row.querySelector('.q-percent').textContent=percentFormatter.format((item.percent || 0)/100);
   if(item.error_code) {
    const stage=typeof sourceErrorStage==='function'?sourceErrorStage(item.error_phase):'';
    row.querySelector('.q-error').textContent=queueErrorLabel(item.error_code)+(stage?' · '+stage:'');
@@ -109,6 +114,5 @@ function updateInterfaceTexts() {
  if(interfaceProgressState)localizeProgress(interfaceProgressState);
 }
 document.addEventListener('DOMContentLoaded',()=>{
- updateInterfaceTexts();
  ['playlistModal'].forEach(id=>new MutationObserver(()=>{if(document.getElementById(id).style.display!=='none')updateInterfaceTexts();}).observe(document.getElementById(id),{attributes:true,attributeFilter:['style']}));
 });

@@ -1,4 +1,28 @@
-# Browser companion — guided setup (0.4.1, bundled with 1.4.0)
+# Browser companion — guided setup (0.4.3, development)
+
+For an existing unpacked companion, prepare the updated folder in the new app build, reload the extension on the browser extensions page and check the connection again. The public extension identity is unchanged.
+
+### Ad protection
+
+The inspection window and companion share the local list in `browser-extension/ad-domains.json`. Matching uses the exact hostname or its subdomains. The filter does not download remote rules or send visited addresses to a filtering service. Both paths hide marked ad overlays while keeping players, sign-in controls and verification widgets visible.
+
+The desktop inspection window blocks popup windows and prevents unrelated top-level site changes after the initial navigation. Embedded players can still load from other hosts. A legitimate player requiring a different top-level site can be affected.
+
+The companion uses temporary browser session rules scoped to the tab IDs opened for Vidyum. It releases them when the job ends, the tab closes, or the tab navigates away to a different site after loading. The normal browser still controls popups. Other tabs and existing ad blocker settings are unchanged. Reloading 0.4.3 may require approving the new browser permission.
+
+The list cannot cover every advertising network, prevent every unsafe link or remove ads already encoded in a stream. A site may refuse playback when it detects filtering. Verification remains under the control of the site.
+
+### Embedded players
+
+When the desktop browser is available, Vidyum first inspects a public page there. A connected companion can take over if the automatic inspection cannot identify a player. A pending verification stays in its original window. For a single link Vidyum checks the state of that window every four seconds for up to two minutes. If the site requests human input, choose the browser button and complete the check yourself.
+
+Once the page is ready, Vidyum continues the requested action. Pasting alone updates the preview. Add puts the item in the queue. Download submits the original single item once through the normal download flow. Live streams, playlists and identified previews are excluded from automatic submission. Cancelling or replacing the link stops the pending action.
+
+For a visible player that shows a move notice, Vidyum can try up to two clearly marked alternative server buttons for the same player. It stops switching when the window is shown to the user. For the supported episode address change, the notice must match the approved HTTPS host and the exact series, season and episode path. The replacement page must have the same title and must not be a preview. The submitted URL stays in history. An unreachable destination can still prevent the download.
+
+Complete any interactive verification yourself in the requested tab and start the main feature. The companion pairs the playing frame and document with observed HLS or DASH lists, including .m3u8 and .mpd responses served as generic binary data. For an embedded player it supplies only the player origin as the media referrer. The original page remains the job identity. A site requiring session cookies, a license, or a different referrer can still reject playback outside the browser.
+
+The local test in `tests/verify_embedded_movie.py` uses an isolated Chromium profile, synthetic WebM blob playback, a separate 65-second HLS fixture, a test port feeding the native host script and an MP4 decode check. It does not verify installed browser registration or any external provider.
 
 New packaged builds include the extension, its icons and the native bridge. No Python, PowerShell command, extension ID copying or separate helper download is required for end users. Upgrade the application to 1.4.0 to get the wizard; installed v1.3.0 does not gain it automatically.
 
@@ -19,7 +43,7 @@ Preparing setup copies bundled files into the current user's LocalAppData and re
 
 The fixed public manifest key keeps extension identity stable across installation folders and machines. It is public identity material, not a signing private key. Existing 0.1.x unpacked previews used a path-derived ID: load the new prepared folder and remove the old preview once the new connection is verified. Do not regenerate the public key between builds.
 
-Permissions are native messaging, web requests, alarms, session storage and HTTP/HTTPS site access. Code tracks only tabs opened for app jobs. Sources/labels remain in memory or browser session storage, not permanent browsing logs. No profile copying, cookie or Authorization capture, CAPTCHA solving, DRM bypass, Shields changes or browser security changes are performed. Cookie-bound sources may still fail.
+Permissions are native messaging, web requests, declarativeNetRequestWithHostAccess, alarms, session storage and HTTP/HTTPS site access. Code tracks only tabs opened for app jobs. Sources/labels remain in memory or browser session storage, not permanent browsing logs. No profile copying, cookie or Authorization capture, CAPTCHA solving, DRM bypass, Shields changes or browser security changes are performed. Cookie-bound sources may still fail.
 
 ## Assets and build
 

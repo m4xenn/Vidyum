@@ -84,6 +84,7 @@ input:checked + .slider:before { transform:translateX(12px); }
 .queue-heading h2 { font-size:20px; font-weight:600; letter-spacing:-.5px; }
 .queue-count { min-width:32px; height:32px; font-size:12px; color:var(--primary); background:var(--q-bg); box-shadow:none; }
 .queue-overview { color:var(--text-sub); font-size:11px; padding:0 0 15px; border-bottom:1px solid var(--glass-border); }
+.queue-container > .queue-item:nth-child(n+16) { content-visibility:auto; contain-intrinsic-block-size:auto 76px; }
 .queue-container { max-height:405px; gap:10px; padding-right:4px; }
 .queue-item { background:var(--q-bg); border:1px solid var(--glass-border); padding:15px; border-radius:16px; grid-template-columns:44px minmax(0,1fr) auto; gap:11px; }
 .queue-item:hover { background:var(--q-hover); }

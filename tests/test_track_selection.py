@@ -55,8 +55,12 @@ class TrackSelectionTests(unittest.TestCase):
 
     def test_resume_rejects_changed_audio_language(self):
         before = self.select('en')
+        after = self.select('tr')
+        for info in (before, after):
+            for part in info['requested_formats']:
+                part['_representation'] = {'resource':'a'*64, 'etag':'b'*64, 'size':500}
         self.assertTrue(can_resume_embedded(source_checkpoint(before), before))
-        self.assertFalse(can_resume_embedded(source_checkpoint(before), self.select('tr')))
+        self.assertFalse(can_resume_embedded(source_checkpoint(before), after))
 
     def test_subtitles_use_exact_choice_and_audio_export_resets_subtitles(self):
         opts = {'format': 'bestaudio/best'}

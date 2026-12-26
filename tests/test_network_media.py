@@ -12,6 +12,11 @@ SOURCE='https://cdn.example/opaque'
 class NetworkMediaTests(unittest.TestCase):
     def snapshot(self):return {'url':PAGE,'players':[{'document':PAGE,'area':200000,'kind':'canvas'}]}
     def response(self,url=SOURCE):return {'url':url,'mime':'application/vnd.apple.mpegurl','status':200,'document':PAGE,'headers':{'Referer':PAGE}}
+    def test_hls_content_type_survives_nonstandard_extension(self):
+        source=SOURCE+'.txt'
+        result=select_network_media(self.snapshot(),[self.response(source)])
+        self.assertEqual(result['source_types'],{source:'hls'})
+
     def test_opaque_fetch_is_promoted_only_after_actual_manifest_bytes(self):
         import json
         source='https://cdn.example/cover.jpg'

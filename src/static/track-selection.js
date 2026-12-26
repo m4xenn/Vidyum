@@ -42,6 +42,12 @@ function selectedTracks() {
   subtitle_language:document.getElementById('subtitleLanguage').disabled?'all':document.getElementById('subtitleLanguage').value};
 }
 document.addEventListener('DOMContentLoaded',()=>{
+ document.getElementById('audioLanguage').addEventListener('change',()=>{
+  if(document.getElementById('formatValue').value!=='video')return;
+  updateQualityMenu('video');
+  const current=getVideoQualityOptions().find(item=>item.value===document.getElementById('qualityValue').value);
+  updateQualityHint(current?.temporary_bytes ? appMessage('quality.temporary',{size:formatBytes(current.temporary_bytes)}) : '');
+ });
  document.getElementById('subCheck').addEventListener('change',()=>updateTrackTexts());
  document.getElementById('formatSelectDiv').addEventListener('click',()=>queueMicrotask(()=>updateTrackTexts()));
  updateTrackTexts();

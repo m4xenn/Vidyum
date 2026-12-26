@@ -1,5 +1,5 @@
 """Chrome/Edge stdio native host. Never writes logs to stdout."""
-import json,os,sys,struct
+import hashlib,json,os,sys,struct
 from pathlib import Path
 from urllib.request import Request,build_opener,ProxyHandler,HTTPRedirectHandler
 
@@ -13,6 +13,10 @@ def run():
         import msvcrt
         msvcrt.setmode(sys.stdin.fileno(),os.O_BINARY);msvcrt.setmode(sys.stdout.fileno(),os.O_BINARY)
     opener=build_opener(ProxyHandler({}),NoRedirect())
+    digest=None
+    if getattr(sys,'frozen',False):
+        with open(sys.executable,'rb') as binary:
+            digest=hashlib.file_digest(binary,'sha256').hexdigest()
     while True:
         header=sys.stdin.buffer.read(4)
         if not header:return
@@ -22,6 +26,11 @@ def run():
         raw=sys.stdin.buffer.read(n)
         if len(raw)!=n:return
         try:
+            if digest:
+                message=json.loads(raw)
+                if message.get('type')=='poll':
+                    message['host_digest']=digest
+                    raw=json.dumps(message).encode()
             cfg=json.loads((Path(os.environ['APPDATA'])/'YoutubePro/extension-endpoint.json').read_text())
             port=int(cfg['port'])
             if not 1<=port<=65535:raise ValueError()

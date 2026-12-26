@@ -6,6 +6,7 @@ function stopSiteInspectionWatch() {
     siteInspectionWatch=null;
 }
 function watchSiteInspection(token,url) {
+    if(siteInspectionWatch?.token===token && siteInspectionWatch.url===url) return;
     stopSiteInspectionWatch();
     const watch={token,url,expires:Date.now()+120000,timer:null};
     siteInspectionWatch=watch;
@@ -14,7 +15,8 @@ function watchSiteInspection(token,url) {
         if(Date.now()>=watch.expires || (typeof singleQualityURL==='function' && singleQualityURL()!==url)) {
             stopSiteInspectionWatch(); return;
         }
-        if(typeof qualityLoadingURL==='undefined' || !qualityLoadingURL) await refreshSourceQuality(true);
+        if((typeof qualityLoadingURL==='undefined' || !qualityLoadingURL) &&
+           (typeof addingLinks==='undefined'||!addingLinks)) await refreshSourceQuality(true,token);
         if(siteInspectionWatch===watch) watch.timer=setTimeout(check,4000);
     };
     watch.timer=setTimeout(check,4000);
@@ -35,14 +37,24 @@ function clearSiteInspection() {
     document.getElementById('siteInspection').hidden=true;
 }
 function cancelSiteInspection() {
-    if(siteInspection) dismissSiteInspection(siteInspection.token);
+    if(siteInspection) {
+        if(typeof qualityRequest!=='undefined' && qualityLoadingURL===siteInspection.url) {
+            ++qualityRequest;
+            qualityLoadingURL=null;
+        }
+        dismissSiteInspection(siteInspection.token);
+    }
     clearSiteInspection();
 }
-function showSiteInspection(data,url) {
+function showSiteInspection(data,url,addRequested=false) {
     if(siteInspection && siteInspection.token!==data.inspection_id) stopSiteInspectionWatch();
-    siteInspection={token:data.inspection_id,url,data};
+    const continuing=siteInspection?.token===data.inspection_id && siteInspection.url===url;
+    siteInspection={token:data.inspection_id,url,data,addRequested:addRequested || (continuing && siteInspection.addRequested),
+        downloadRequested:continuing && siteInspection.downloadRequested};
     document.getElementById('siteInspectionMessage').textContent=serverMessage(data);
     document.getElementById('siteInspection').hidden=false;
+    if(data.watch_verification && typeof singleQualityURL==='function' && singleQualityURL()===url)
+        watchSiteInspection(data.inspection_id,url);
 }
 document.addEventListener('DOMContentLoaded',()=>{
     updateSiteInspectionTexts();
@@ -56,6 +68,9 @@ document.addEventListener('DOMContentLoaded',()=>{
             if(siteInspection===inspection) watchSiteInspection(inspection.token,inspection.url);
         } catch(error) {document.getElementById('siteInspectionMessage').textContent=error.message || 'Tarayıcı açılamadı.';}
     });
-    document.getElementById('siteInspectionRetry').addEventListener('click',()=>refreshSourceQuality(true));
+    document.getElementById('siteInspectionRetry').addEventListener('click',()=>{
+        if(siteInspection && (typeof qualityLoadingURL==='undefined'||!qualityLoadingURL))
+            return refreshSourceQuality(true,siteInspection.token);
+    });
     document.getElementById('siteInspectionCancel').addEventListener('click',cancelSiteInspection);
 });

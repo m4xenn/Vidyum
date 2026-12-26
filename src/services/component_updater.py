@@ -35,11 +35,40 @@ def ffmpeg_version(bin_dir):
     return None
 
 
+TOOLS = ('ffmpeg.exe', 'ffprobe.exe')
+
+
+def tool_hashes(folder):
+    hashes = {}
+    for name in TOOLS:
+        with (Path(folder) / name).open('rb') as stream:
+            hashes[name] = hashlib.file_digest(stream, 'sha256').hexdigest()
+    return hashes
+
+
+def check_pair(folder, expected=None):
+    from services import media_process
+    folder = Path(folder).resolve()
+    try:
+        if expected and tool_hashes(folder) != expected:
+            return False
+        sample = media_process.run([str(folder/'ffmpeg.exe'), '-nostdin', '-v', 'error',
+            '-f', 'lavfi', '-i', 'sine=frequency=440:duration=0.1', '-f', 'wav', 'pipe:1'],
+            capture_output=True, check=True, timeout=6)
+        result = media_process.run([str(folder/'ffprobe.exe'), '-v', 'error', '-protocol_whitelist', 'pipe',
+            '-show_entries', 'stream=codec_name', '-of', 'json', 'pipe:0'],
+            input=sample.stdout, capture_output=True, check=True, timeout=6)
+        return json.loads(result.stdout)['streams'][0]['codec_name'] == 'pcm_s16le'
+    except (OSError, ValueError, TypeError, KeyError, IndexError, subprocess.SubprocessError):
+        return False
+
+
 def component_status(bin_dir=BIN_DIR):
     engine = runtime_version()
-    ffmpeg = ffmpeg_version(bin_dir)
-    ready = bool(engine and ffmpeg and (Path(bin_dir) / 'ffprobe.exe').is_file())
     manifest = read_manifest(bin_dir)
+    healthy = check_pair(bin_dir, manifest.get('ffmpeg', {}).get('files'))
+    ffmpeg = ffmpeg_version(bin_dir) if healthy else None
+    ready = bool(engine and ffmpeg)
     pending = manifest.get('yt-dlp', {}).get('version')
     try:
         restart = bool(pending and Version(pending) > Version(engine or '0') and verified_engine(bin_dir))
@@ -81,6 +110,27 @@ class ComponentUpdater:
         self.lock = threading.RLock()
         self._state = {'status': 'idle', 'percent': 0, 'components': []}
         self._plan = []
+        if (self.bin_dir / 'pending-pair.json').exists():
+            try:
+                self._restore_pair()
+            except (OSError, ValueError):
+                self._set(status='error', message='FFmpeg recovery pending.')
+
+    def _restore_pair(self):
+        journal = self.bin_dir / 'pending-pair.json'
+        hashes = json.loads(journal.read_text(encoding='utf-8'))
+        active = read_manifest(self.bin_dir).get('ffmpeg', {}).get('files')
+        if active and check_pair(self.bin_dir, active):
+            journal.unlink()
+            return
+        previous = self.bin_dir / 'previous-pair'
+        if not hashes or hashes != active or not check_pair(previous, hashes):
+            raise ValueError('Previous tools could not be verified.')
+        for name in TOOLS:
+            temporary = self.bin_dir / (name + '.restore')
+            shutil.copyfile(previous / name, temporary)
+            os.replace(temporary, self.bin_dir / name)
+        journal.unlink()
 
     def snapshot(self):
         with self.lock:
@@ -177,8 +227,20 @@ class ComponentUpdater:
                     if source.read(2) != b'MZ':
                         raise ValueError('Geçersiz FFmpeg dosyası.')
                 extracted.append(name)
-        if not ffmpeg_version(stage):
+        if not ffmpeg_version(stage) or not check_pair(stage):
             raise ValueError('Yeni FFmpeg çalıştırılamadı.')
+        journal = self.bin_dir / 'pending-pair.json'
+        if journal.exists():
+            self._restore_pair()
+        previous_hashes = read_manifest(self.bin_dir).get('ffmpeg', {}).get('files')
+        if previous_hashes and check_pair(self.bin_dir, previous_hashes):
+            previous = self.bin_dir / 'previous-pair'
+            previous.mkdir(exist_ok=True)
+            for name in TOOLS:
+                shutil.copyfile(self.bin_dir / name, previous / name)
+            temporary = stage / 'pending.json'
+            temporary.write_text(json.dumps(previous_hashes), encoding='utf-8')
+            os.replace(temporary, journal)
         replaced, backups = [], []
         try:
             for name in extracted:
@@ -188,11 +250,14 @@ class ComponentUpdater:
                     backups.append(name)
                 os.replace(stage / name, target)
                 replaced.append(name)
+            if not check_pair(self.bin_dir):
+                raise ValueError('FFmpeg validation failed.')
         except Exception:
             for name in reversed(replaced):
                 (self.bin_dir / name).unlink(missing_ok=True)
             for name in backups:
                 os.replace(stage / (name + '.backup'), self.bin_dir / name)
+            journal.unlink(missing_ok=True)
             raise
 
     def _download(self):
@@ -216,8 +281,11 @@ class ComponentUpdater:
                         record['file'] = name
                     else:
                         self._install_ffmpeg(archive, stage)
+                        record['files'] = tool_hashes(self.bin_dir)
                     manifest[asset['component']] = record
                     self._save_manifest(manifest)
+                    if asset['component'] == 'ffmpeg':
+                        (self.bin_dir / 'pending-pair.json').unlink(missing_ok=True)
             local = component_status(self.bin_dir)
             rows = self.snapshot().get('components', [])
             for row in rows:

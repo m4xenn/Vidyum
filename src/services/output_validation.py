@@ -93,6 +93,43 @@ def validate_output(path,ffmpeg_location,expect_video,expected_duration=None,exp
   if handle:handle.Close()
 
 
+def sample_windows(duration):
+    if not math.isfinite(duration) or duration <= 0:
+        return [(0, 2)]
+    if duration <= 6:
+        return [(0, duration)]
+    return [(0, 2), (duration / 2 - 1, 2), (duration - 2, 2)]
+
+
+def decode_samples(folder, path, duration, video, audio):
+    from services.source_operation import current_operation
+    from core.bandwidth import DownloadPaused
+    operation = current_operation()
+    ffmpeg = folder / ('ffmpeg.exe' if (folder / 'ffmpeg.exe').is_file() else 'ffmpeg')
+    if not ffmpeg.is_file():
+        raise OutputValidationError('FFmpeg is required to check media samples.')
+    maps = ['-map', '0:V:0'] if video else []
+    if audio:
+        maps.extend(['-map', '0:a:0'])
+    for start, length in sample_windows(duration):
+        if operation and operation.cancelled():
+            raise DownloadPaused('DOWNLOAD_PAUSED')
+        command = [str(ffmpeg.absolute()), '-nostdin', '-hide_banner', '-v', 'error',
+                   '-xerror', '-protocol_whitelist', 'file,pipe', '-ss', f'{start:.6f}',
+                   '-i', str(Path(path).absolute()), '-t', f'{length:.6f}', *maps,
+                   *(['-fps_mode', 'passthrough', '-enc_time_base:v', '1:90000'] if video else []),
+                   '-abort_on', 'empty_output_stream', '-f', 'null', '-']
+        try:
+            result = subprocess.run(command, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                                    timeout=20, check=True, creationflags=subprocess.CREATE_NO_WINDOW)
+            if result.stderr.strip():
+                raise ValueError()
+        except subprocess.TimeoutExpired as error:
+            raise TimeoutError('[processing_timeout] Media sample timed out.') from error
+        except (subprocess.SubprocessError, OSError, ValueError) as error:
+            raise OutputValidationError('Media sample could not be decoded. Files preserved.') from error
+
+
 def _validate_output(path,ffmpeg_location,expect_video,expected_duration=None,expect_audio=None,include_duration=False):
  validate_mp4_extent(path)
  location=Path(ffmpeg_location or '')
@@ -122,15 +159,8 @@ def _validate_output(path,ffmpeg_location,expect_video,expected_duration=None,ex
       capture_output=True,timeout=15,check=True,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
    if len(tail.stdout)>262144 or not json.loads(tail.stdout).get('packets') or tail.stderr.strip():raise ValueError()
   except (subprocess.SubprocessError,OSError,ValueError) as error:raise OutputValidationError('End of output is not readable; files preserved.') from error
-  ffmpeg=folder/'ffmpeg.exe' if (folder/'ffmpeg.exe').is_file() else folder/'ffmpeg'
-  if ffmpeg.is_file():
-   try:
-    decoded=subprocess.run([str(ffmpeg.absolute()),'-nostdin','-hide_banner','-v','error','-xerror','-protocol_whitelist','file,pipe','-ss',f'{max(0,duration-2):.3f}',
-      '-i',str(path),'-t','2','-map','0:v:0' if expect_video else '0:a:0','-map','0:a:0?',
-      '-f','null','-'],stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,timeout=20,check=True,
-      creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
-    if decoded.stderr.strip():raise ValueError()
-   except (subprocess.SubprocessError,OSError,ValueError) as error:raise OutputValidationError('End of output could not be decoded; files preserved.') from error
+ if Path(path).is_file():
+  decode_samples(folder,path,duration,expect_video,audio)
  result={'video':video,'audio':audio}
  if include_duration:result['duration']=duration
  return result

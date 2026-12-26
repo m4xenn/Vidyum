@@ -18,6 +18,8 @@ def main():
  parser=argparse.ArgumentParser()
  parser.add_argument('--capture-help',action='store_true',help='Refresh bundled screenshots using synthetic fixtures')
  parser.add_argument('--output',default=str(ROOT/'tmp/ui-redesign'))
+ parser.add_argument('--verify-library',action='store_true')
+ parser.add_argument('--verify-continuation',action='store_true')
  args=parser.parse_args()
  if args.capture_help: parser.error('Use python tests/capture_localized_help.py to regenerate the complete language matrix.')
  output=Path(args.output); output.mkdir(parents=True,exist_ok=True)
@@ -33,6 +35,7 @@ def main():
   errors=[]
   jobs=[]
   submissions=[]
+  continuation=[]
   history_empty=[False]
   def capture_help(name,locator):
    if args.capture_help: locator.screenshot(path=str(ROOT/'src/static/help/tr'/f'{name}.png'),animations='disabled')
@@ -40,9 +43,11 @@ def main():
   def serve(route):
    request=route.request
    url=urlsplit(request.url)
+   if url.path=='/check-components':
+    route.fulfill(json={'ready':True}); return
    if url.path=='/check-app-update':
     route.fulfill(json={'status':'up_to_date','update_available':False,'current_version':app.CURRENT_VERSION}); return
-   if url.path=='/history':
+   if url.path=='/history' and not args.verify_library:
     if history_empty[0] or parse_qs(url.query).get('q',[''])[0]=='no-match':
      route.fulfill(json={'total':0,'items':[]}); return
     route.fulfill(json={'total':1,'items':[{'id':'sample','title':'Örnek eğitim videosu','url':'https://example.com/lesson','format':'video','quality':'max','embed_subs':False,'size':10485760,'completed_at':'2026-10-22T09:00:00+03:00','path':'C:/Downloads/Örnek eğitim videosu.mp4','file_exists':True}]}); return
@@ -60,8 +65,16 @@ def main():
    if url.path=='/progress':
     route.fulfill(json={'status':'downloading' if any(job['status']=='downloading' for job in jobs) else 'idle','items':jobs,'total_items':len(jobs),'concurrency_mode':'auto','concurrency_limit':2,'active_count':sum(job['status']=='downloading' for job in jobs),'total_speed_bps':3200000 if any(job['status']=='downloading' for job in jobs) else 0}); return
    if url.path=='/get-info':
+    body=json.loads(request.post_data)
+    if args.verify_continuation and body['url']=='https://example.com/submitted':
+     continuation.append(body.get('inspection_id'))
+     if len(continuation)==1:
+      route.fulfill(json={'status':'interaction_required','watch_verification':True,'inspection_id':'a'*32,
+                          'message_key':'browser_verification'});return
+     if len(continuation)==2:
+      route.fulfill(json={'status':'waiting'});return
     route.fulfill(json={'status':'success','url':json.loads(request.post_data)['url'],'title':'Browser fixture video','thumbnail':'','video_qualities':[{'value':'source:720:30','label':'720p · 30 FPS'}]}); return
-   with patch.object(app,'ensure_download_state'):
+   with patch.object(app,'ensure_download_state'), patch.object(app.app_updater,'installed_notes',return_value=None):
     response=client.open(url.path+('?' + url.query if url.query else ''),method=request.method,
       data=request.post_data,content_type=request.headers.get('content-type'))
    route.fulfill(status=response.status_code,body=response.data,content_type=response.content_type)
@@ -74,20 +87,96 @@ def main():
    page.wait_for_function('typeof updateWorkspaceTexts === "function"')
    page.evaluate('setLanguage("tr"); paintTheme(false)')
    expect(page.locator('#welcomeModal')).to_be_visible()
-   expect(page.locator('#welcomeTabs [role=tab]')).to_have_count(7)
+   if args.verify_library:
+    page.locator('#welcomeSkip').click()
+    page.set_default_timeout(6000)
+    for lang in ('tr','en','es','fr','de','ru','pt','zh','ja','hi'):
+     page.evaluate('lang=>setLanguage(lang)',lang)
+     assert page.evaluate("document.querySelector('#clearQueue').title===libText('Kuyruğu temizle','Clear queue')")
+    page.evaluate('setLanguage("tr")')
+    page.locator('#urlInput').fill('https://example.com/one')
+    page.locator('#addBtn').click()
+    expect(page.locator('.draft-tools')).to_be_visible()
+    page.locator('.draft-tools button').click()
+    page.locator('#renameInput').fill('Çiçek (Official Audio) [HD]')
+    page.locator('#cleanName').click()
+    expect(page.locator('#renameInput')).to_have_value('Çiçek')
+    page.locator('#renameInput').press('Enter')
+    page.locator('#urlInput').fill('https://example.com/two')
+    page.locator('#addBtn').click()
+    expect(page.locator('.draft-tools')).to_have_count(2)
+    page.locator('#numberDrafts').check()
+    expect(page.locator('.queue-title').first).to_have_text('01 - Çiçek')
+    page.locator('.queue-item').last.click(button='right')
+    page.locator('#confirmLibraryAction').click()
+    expect(page.locator('.queue-title').last).to_have_text('02 - Çiçek')
+    page.locator('#clearQueue').click()
+    page.keyboard.press('Escape')
+    expect(page.locator('.draft-tools')).to_have_count(2)
+    page.locator('#clearQueue').click()
+    page.locator('#clearAccept').click()
+    expect(page.locator('.draft-tools')).to_have_count(0)
+    from services.download_store import completion_record
+    from core.queue_manager import Job
+    video=Path(temporary)/'untouched.mp4'
+    video.write_bytes(b'original fixture')
+    job=Job('https://example.com/test',dict(format='video',quality='max'),temporary,'',title='Bu Şehir Gülüm',output_path=str(video))
+    app.download_store.commit_queue([],[completion_record(job)])
+    page.evaluate('openHistory()')
+    page.locator('#historySearch').fill('gulumm')
+    expect(page.locator('.history-record')).to_have_count(1)
+    page.wait_for_timeout(400)
+    page.locator('.history-record input').check()
+    page.locator('#removeChosen').click()
+    page.locator('#confirmLibraryAction').click()
+    expect(page.locator('#undoRemoval')).to_be_visible()
+    expect(page.locator('.history-record')).to_have_count(0)
+    page.locator('#undoRemoval').click()
+    expect(page.locator('.history-record')).to_have_count(1)
+    assert video.read_bytes()==b'original fixture'
+    assert page.evaluate("""async()=>!!(await postJSON('/history/existing',{urls:['https://example.com/test']})).copies['https://example.com/test']""")
+    for width in [1120,390]:
+     page.set_viewport_size(dict(width=width,height=820))
+     page.wait_for_timeout(300)
+     page.screenshot(path=str(output/f'history-{width}.png'),full_page=True)
+     assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
+    assert not errors,errors
+    browser.close()
+    app.download_manager.close()
+    print('PASS rename, cleanup, numbering, order, cancel/clear, fuzzy search, remove/undo, unchanged file, desktop/mobile')
+    return
+   if args.verify_continuation:
+    page.locator('#welcomeSkip').click()
+    expect(page.locator('#welcomeModal')).not_to_be_visible()
+    page.locator('#urlInput').fill('https://example.com/submitted')
+    page.locator('#dlBtn').click()
+    expect(page.locator('#siteInspection')).to_be_visible()
+    assert not submissions
+    expect(page.locator('.workspace-content')).to_have_attribute('data-view','queue',timeout=18000)
+    expect(page.locator('#queueContainer > .queue-item')).to_have_attribute('data-status','downloading')
+    assert continuation==[None,'a'*32,'a'*32],continuation
+    assert len(submissions)==1 and submissions[0]['urls']==['https://example.com/submitted']
+    expect(page.locator('#siteInspection')).to_be_hidden()
+    assert not errors,errors
+    browser.close()
+    app.download_manager.close()
+    (output/'result.json').write_text(json.dumps(dict(result='passed',checks=len(continuation),submissions=len(submissions),page_errors=errors)),encoding='utf-8')
+    print('PASS single download click, passive wait, automatic continuation, one submission')
+    return
+   expect(page.locator('#welcomeTabs [role=tab]')).to_have_count(9)
    expect(page.locator('main')).to_have_js_property('inert',True)
    page.screenshot(path=str(output/'welcome.png'),full_page=True,animations='disabled')
    page.locator('#welcomeNext').click()
-   expect(page.locator('#welcomePosition')).to_contain_text('2 / 7')
+   expect(page.locator('#welcomePosition')).to_contain_text('2 / 9')
    expect(page.locator('#welcome-tab-formats')).to_have_attribute('aria-selected','true')
    # Native horizontal scroll changes the selected page without using Next.
    page.locator('#welcomeTrack').evaluate('(node)=>node.scrollTo({left:node.clientWidth,behavior:"instant"})')
    page.locator('#welcomeTrack').hover()
    page.mouse.wheel(700,0)
-   expect(page.locator('#welcomePosition')).not_to_contain_text('2 / 7')
+   expect(page.locator('#welcomePosition')).not_to_contain_text('2 / 9')
    page.locator('#welcomeTabs [aria-selected=true]').focus()
    page.keyboard.press('End')
-   expect(page.locator('#welcomePosition')).to_contain_text('7 / 7')
+   expect(page.locator('#welcomePosition')).to_contain_text('9 / 9')
    page.locator('#welcomeNext').click()
    expect(page.locator('#welcomeModal')).not_to_be_visible()
    expect(page.locator('main')).to_have_js_property('inert',False)
@@ -110,9 +199,9 @@ def main():
    page.keyboard.press('Escape')
    expect(page.locator('.guide-screenshot')).to_be_focused()
    page.locator('#replayWelcome').click()
-   expect(page.locator('#welcomePosition')).to_contain_text('1 / 7')
+   expect(page.locator('#welcomePosition')).to_contain_text('1 / 9')
    page.locator('#welcome-tab-queue').click()
-   expect(page.locator('#welcomePosition')).to_contain_text('4 / 7')
+   expect(page.locator('#welcomePosition')).to_contain_text('4 / 9')
    page.locator('#welcomeGuide').click()
    expect(page.locator('#guide-tab-queue')).to_have_attribute('aria-selected','true')
    page.locator('#replayWelcome').click()
@@ -142,9 +231,10 @@ def main():
    })''')
    assert len({(y,height) for y,_,height in controls})==1, controls
    assert controls[1][1]==controls[2][1], controls
-   queue_bottom=page.locator('.queue-panel').bounding_box()
-   history_link=page.locator('.queue-history-link').bounding_box()
-   assert abs(queue_bottom['y']+queue_bottom['height']-history_link['y']-history_link['height'])<=1
+   # Measure both edges in the same frame after the queue entrance finishes.
+   page.evaluate("Promise.all(document.querySelector('.queue-panel').getAnimations().map(a=>a.finished))")
+   bottoms=page.evaluate("['.queue-panel','.queue-history-link'].map(s=>document.querySelector(s).getBoundingClientRect().bottom)")
+   assert abs(bottoms[0]-bottoms[1])<=1,bottoms
    page.screenshot(path=str(output/'queue-empty.png'),full_page=True,animations="disabled")
    expect(page.locator('#queueEmptyAction')).to_have_count(0)
    page.locator('#queueNewDownload').click()
@@ -400,7 +490,7 @@ def main():
    # Reduced motion and explicit Skip are supported too.
    page.emulate_media(reduced_motion='reduce')
    page.locator('#welcomeNext').click()
-   expect(page.locator('#welcomePosition')).to_contain_text('2 / 7')
+   expect(page.locator('#welcomePosition')).to_contain_text('2 / 9')
    page.locator('#welcomeSkip').click()
    expect(page.locator('#welcomeModal')).not_to_be_visible()
    page.evaluate("setWorkspaceView('history')")

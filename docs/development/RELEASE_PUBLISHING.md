@@ -50,6 +50,14 @@ installer's GitHub asset digest and size before applying an update. On the next
 successful launch, the release notes are displayed until acknowledged.
 The automatic install option is in Settings, under the Vidyum update card.
 
+The release build uses the Windows .NET Framework C# compiler to produce
+`VidyumUpdateHost.exe`. Setup ships this Windows GUI executable and registers
+it as the scheduled task action. The host starts PowerShell without a console.
+When upgrading an existing installation, setup changes the task action while
+preserving its triggers and settings. The installer keeps an existing host
+because it can still be running during an automatic upgrade. Update logic
+continues to ship in `app-update.ps1`.
+
 Clean installations default to current-user mode. When v1.4.9 launches a
 new installer from its update cache, setup installs for the current user,
 registers the task, and reopens Vidyum. The previous installation stays in
@@ -59,6 +67,29 @@ If approval is declined or the old installation is in a custom location,
 the current-user installation can still receive silent updates. The old
 installation stays available. The app data in the profile survives the
 transition. The `/ALLUSERS` option keeps the existing machine-wide mode.
+
+## Browser companion upgrades
+
+Keep the manifest key stable and bump the extension version whenever its
+assets change. Rename the worker entry file to match the version and update
+its manifest path to prevent stale Chromium worker code. The per-user installer runs `YoutubePro.exe --sync-companion`
+even in silent mode. The packaged app checks again on launch, including after
+an interrupted install. A matching native host registration and prepared
+extension folder are required. The check never registers another browser.
+The previous host can finish serving an open port while the next connection
+uses the new binary.
+
+An already running companion older than 0.4.4 may need a one-time reload
+on the browser extensions page. Starting with 0.4.4 an idle companion can
+reload once per target version and host digest. Browser permission prompts
+remain under user control.
+
+Run `python tests/verify_companion_upgrade.py OLD_APP_DIR NEW_APP_DIR`
+with the unpacked 1.4.11 build and the new build (each contains
+`_internal`). The test uses temporary profiles, a fake native registration,
+real packaged host processes and a separate Playwright Chromium session.
+The browser test supplies the native reply through a test port. Check
+the installer separately with an isolated identity and a silent upgrade.
 
 ## 1.2.14 acceptance
 

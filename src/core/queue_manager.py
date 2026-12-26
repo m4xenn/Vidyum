@@ -4,6 +4,7 @@ from dataclasses import dataclass, field, fields
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import re
+import shutil
 import threading
 import time
 import uuid
@@ -22,6 +23,15 @@ from services.media_catalog import estimate_size
 from core.retry_policy import transient_error, retry_delay, fragment_retry_wait
 
 
+def remaining_space(job):
+    total, done = job.total_bytes, job.downloaded_bytes
+    if type(total) is not int or total <= 0:
+        return 0
+    if type(done) is not int or not 0 <= done <= total:
+        done = 0
+    return 2*total-done
+
+
 @dataclass
 class Job:
     url: str
@@ -31,6 +41,7 @@ class Job:
     playlist: bool = False
     id: str = field(default_factory=lambda: uuid.uuid4().hex)
     title: str = 'Video'
+    custom_name: str = ''
     thumbnail: str = ''
     status: str = 'queued'
     percent: float = 0
@@ -72,6 +83,10 @@ class Job:
     recording_parts: list = field(default_factory=list)
     session_exports: dict = field(default_factory=dict)
     recording_action: dict = field(default_factory=dict)
+    priority: bool = False
+    skipped_turns: int = 0
+    scheduled_at: int = 0
+    run_late: bool = False
 
 
 class DownloadManager:
@@ -84,6 +99,8 @@ class DownloadManager:
         self.controller = AdaptiveConcurrency(clock())
         self.budget = BandwidthBudget()
         self.samples = deque()
+        self.batch_start=None
+        self.batch_end=None
         self.speed = 0
         self.executor = ThreadPoolExecutor(max_workers=10, thread_name_prefix='media')
         self.recording_executor = ThreadPoolExecutor(max_workers=2,thread_name_prefix='recording-recovery')
@@ -100,6 +117,7 @@ class DownloadManager:
         self.recording_operations = {}
 
     def restore(self):
+        from services.diagnostics import error_code, safe_error_text
         with self.lock:
             if self.restored:
                 return
@@ -112,6 +130,9 @@ class DownloadManager:
                 if not isinstance(record, dict) or not isinstance(record.get('url'), str):
                     continue
                 job = Job(**{key: value for key, value in record.items() if key in allowed})
+                if job.error:
+                    job.error_code = job.error_code or error_code(job.error)
+                    job.error = safe_error_text(job.error_code)
                 for name in ('workflow','publication_intent','quality_summary','session_exports'):
                     if not isinstance(getattr(job,name),dict):setattr(job,name,{})
                 if not isinstance(job.recording_parts,list):job.recording_parts=[]
@@ -119,7 +140,15 @@ class DownloadManager:
                 if job.status in ('finished','expanded'):
                     from services.recording_sessions import recoverable_parts
                     if job.status!='finished' or not recoverable_parts(job):continue
-                if job.status in ('queued', 'starting', 'downloading', 'converting', 'pausing', 'retry_wait', 'paused'):
+                if type(job.scheduled_at) is not int or job.scheduled_at < 0:
+                    job.scheduled_at = 0
+                if type(job.skipped_turns) is not int:
+                    job.skipped_turns = 0
+                if job.status == 'queued' and job.scheduled_at:
+                    if job.scheduled_at < time.time()-60 and job.run_late is not True:
+                        job.status = 'paused'
+                        job.recovery_reason = 'paused'
+                elif job.status in ('queued', 'starting', 'downloading', 'converting', 'pausing', 'retry_wait', 'paused'):
                     job.recovery_reason = job.recovery_reason or ('paused' if job.status == 'paused' else 'interrupted')
                     job.status, job.speed, job.restored = 'paused', 'Önceki oturumdan geri yüklendi', True
                 from services.publication_recovery import has_saved_target
@@ -142,8 +171,16 @@ class DownloadManager:
             self.thread.start()
 
     def _records(self):
+        from services.diagnostics import error_code, safe_error_text
         names = {item.name for item in fields(Job)} - {'future', 'retry_at'}
-        return [{name: copy.deepcopy(getattr(job, name)) for name in names} for job in self.jobs]
+        records = []
+        for job in self.jobs:
+            record = {name: copy.deepcopy(getattr(job, name)) for name in names}
+            if job.error:
+                record['error_code'] = job.error_code or error_code(job.error)
+                record['error'] = safe_error_text(record['error_code'])
+            records.append(record)
+        return records
 
     def _persist(self, required=False, clear_drafts=()):
         if not self.store:
@@ -165,15 +202,21 @@ class DownloadManager:
         if self.store and job.output_path and Path(job.output_path).is_file():
             self.pending_history.append(completion_record(job))
 
-    def _failed(self, job, message, now):
-        job.error = message or 'İndirme tamamlanamadı.'
-        from services.diagnostics import diagnostics
-        from services.diagnostics import error_code
-        job.error_code=error_code(job.error)
+    def _failed(self, job, message, now, code=None):
+        from services.diagnostics import diagnostics, error_code, safe_error_text
+        job.error_code=code or error_code(message)
+        job.error = safe_error_text(job.error_code)
         job.error_phase=job.phase
-        diagnostics.record('download', job.url, error=job.error)
+        diagnostics.record('download', job.url, code=job.error_code)
         job.eta = None
-        if transient_error(job.error) and job.retry_count < 2 and not self.closed.is_set():
+        from services.source_recovery import forbidden
+        refresh = (job.error_code == 'access_denied' and forbidden(message or '')
+                   and media_key(job.url).startswith('youtube:') and not job.is_live
+                   and not job.downloaded_bytes and not job.publication_intent
+                   and not job.options.get('live_record_minutes') and not job.retry_count
+                   and not re.search(r'private|members.only|sign.in|login|copyright|geo.block', message or '', re.I))
+        retry = refresh if job.error_code == 'access_denied' else transient_error(message or '')
+        if retry and job.retry_count < 2 and not self.closed.is_set():
             job.retry_count += 1
             job.retry_at = now + retry_delay(job.retry_count)
             job.status = 'retry_wait'
@@ -238,20 +281,77 @@ class DownloadManager:
                 raise ValueError('Bu bağlantı mevcut kuyrukta zaten var.')
             for entry in specs:
                 self.jobs.append(Job(entry['url'], copy.deepcopy(options), entry['path'], bin_dir,
-                    playlist=entry.get('playlist', False), title=entry.get('title') or 'Video',
+                    playlist=entry.get('playlist', False), custom_name=entry.get('custom_name',''),
+                    title=entry.get('custom_name') or entry.get('title') or 'Video',
                     thumbnail=entry.get('thumbnail') or '', media_key=entry.get('media_key') or media_key(entry['url']),
-                    total_bytes=entry.get('total_bytes'), duration=entry.get('duration')))
+                    total_bytes=entry.get('total_bytes'), duration=entry.get('duration'),
+                    scheduled_at=options.get('scheduled_at',0), run_late=options.get('run_late',False)))
             try:
                 self._persist(required=True, clear_drafts=draft_urls or urls)
             except Exception:
                 self.jobs = original
                 self.pending_history=original_history
                 raise
+            if len(self.jobs)==len(specs) or self.batch_start is None:self.batch_start=self.clock()
+            self.batch_end=None
             for url in urls:
                 state_actions.set_cancel_flag(url, False)
             self.notified = False
             self._publish()
             self._start_scheduler()
+
+    @staticmethod
+    def can_clear(job):
+        from services.recording_sessions import recoverable_parts
+        return (job.future is None and not job.recording_action and not recoverable_parts(job)
+                and (job.status == 'finished' or (job.status in ('queued','error','retry_wait','paused')
+                     and not job.downloaded_bytes and not job.output_template and not job.publication_intent
+                     and (not job.work_path or job.status=='error') and not job.restored)))
+
+    def clear_selected(self, ids, drafts):
+        with self.lock:
+            original=self.jobs
+            removed=[job for job in original if job.id in ids and self.can_clear(job)]
+            removed_ids={job.id for job in removed}
+            self.jobs=[job for job in original if job.id not in removed_ids]
+            try:self._persist(required=True,clear_drafts=drafts)
+            except Exception:
+                self.jobs=original
+                raise
+            for job in removed:state['cancel_flags'].pop(job.url,None)
+            self._publish()
+            return len(removed)
+
+    def reorder(self, identity, action, before=None):
+        with self.lock:
+            waiting = [job for job in self.jobs if job.status == 'queued']
+            selected = next((job for job in waiting if job.id == identity),None)
+            if not selected or action not in ('up','down','priority','move','first'):
+                raise ValueError('Invalid queue selection')
+            original = self.jobs[:]
+            priority = selected.priority
+            if action == 'priority':
+                selected.priority = not priority
+            elif action in ('move','first'):
+                target=waiting[0] if action=='first' else next((job for job in waiting if job.id==before),None)
+                if not target:raise ValueError('Invalid queue selection')
+                if selected is target:return
+                self.jobs.remove(selected)
+                self.jobs.insert(self.jobs.index(target),selected)
+                selected.priority=target.priority
+            else:
+                index = waiting.index(selected) + (1 if action == 'down' else -1)
+                if not 0 <= index < len(waiting):
+                    return
+                left, right = self.jobs.index(selected), self.jobs.index(waiting[index])
+                self.jobs[left], self.jobs[right] = self.jobs[right], self.jobs[left]
+            try:
+                self._persist(required=True)
+            except Exception:
+                self.jobs = original
+                selected.priority = priority
+                raise
+            self._publish()
 
     def finish_recording(self,url):
         with self.lock:
@@ -288,12 +388,13 @@ class DownloadManager:
             if job.status not in ('paused', 'error'):
                 raise ValueError('Bu öğe devam ettirilemez.')
             previous = copy.deepcopy({name: getattr(job, name) for name in (
-                'status', 'error', 'speed', 'retry_count', 'retry_at', 'restored',
+                'status', 'error', 'speed', 'retry_count', 'retry_at', 'restored', 'scheduled_at',
                 'stop_requested', 'recovery_reason', 'recorded_seconds',
                   'recording_limit', 'recording_speed_bps', 'recording_pace', 'recording_phase', 'catchup_remaining_seconds', 'catchup_available_seconds', 'catchup_from_start', 'percent', 'duration', 'downloaded_bytes', 'total_bytes')})
             previous_cancel = state['cancel_flags'].get(url, False)
             state_actions.set_cancel_flag(url, False)
             job.status, job.error, job.speed = 'queued', '', 'Sırada...'
+            job.scheduled_at = 0
             job.retry_count, job.retry_at, job.restored = 0, 0, False
             job.stop_requested=False
             job.recovery_reason=''
@@ -311,6 +412,37 @@ class DownloadManager:
                 raise
             self._publish()
             self._start_scheduler()
+
+    def retry_failed(self, identities):
+        with self.lock:
+            eligible = [job for job in self.jobs if job.id in identities and self.can_retry(job)]
+            if not eligible:
+                return 0
+            previous = [(job, job.__dict__.copy(), state['cancel_flags'].get(job.url, False)) for job in eligible]
+            try:
+                for job in eligible:
+                    job.status, job.error, job.speed = 'queued', '', 'Sırada...'
+                    job.error_code = job.error_phase = ''
+                    job.retry_count, job.retry_at, job.restored = 0, 0, False
+                    job.scheduled_at = 0
+                    job.recovery_reason = ''
+                    state_actions.set_cancel_flag(job.url, False)
+                self._persist(required=True)
+            except Exception:
+                for job, old, cancel in previous:
+                    job.__dict__.update(old)
+                    state_actions.set_cancel_flag(job.url, cancel)
+                raise
+            self.notified = False
+            self._publish()
+            self._start_scheduler()
+            return len(eligible)
+
+    def can_retry(self, job):
+        return (not self.closed.is_set() and job.status == 'error' and job.future is None
+                and not job.is_live and not job.recording_action and not job.options.get('live_record_minutes')
+                and job.security_status not in ('blocked','review')
+                and job.error_code not in ('partial_preserved','source_mismatch','disk_full','file_access_denied'))
 
     def resume_restored(self):
         with self.lock:
@@ -509,6 +641,9 @@ class DownloadManager:
                             if j.is_live and j.future is not None and j.status == 'downloading')
 
     def _publish(self):
+        from services.diagnostics import error_code, safe_error_text
+        def public_error(job):
+            return safe_error_text(job.error_code or error_code(job.error)) if job.error else ''
         from services.recovery import recovery_items
         visible = [j for j in self.jobs if j.status != 'expanded']
         operations=[dict(op['data']) for op in self.recording_operations.values()]
@@ -524,8 +659,12 @@ class DownloadManager:
             status = 'finished_all'
         else:
             status = 'idle'
+        if running:self.batch_end=None
+        elif self.batch_end is None:self.batch_end=self.clock()
+        elapsed=int((self.batch_end or self.clock())-self.batch_start) if self.batch_start is not None else 0
         state_actions.update_download_status({
-            'status': status, 'error': '; '.join(j.error for j in failures),
+            'elapsed':max(0,elapsed),
+            'status': status, 'error': '; '.join(public_error(j) for j in failures),
             'restored_count': sum(j.restored and j.status == 'paused' for j in visible),
             'storage_error': self.storage_error,
             'recovery_items': recovery_items(visible),
@@ -533,7 +672,8 @@ class DownloadManager:
             'shutting_down': self.closed.is_set(),
             'total_items': len(visible), 'items': [
                 {'id': j.id, 'url': j.url, 'title': j.title, 'thumbnail': j.thumbnail,
-                 'percent': j.percent, 'speed': j.speed, 'status': j.status, 'error': j.error,'error_code':j.error_code,'error_phase':j.error_phase,'phase':j.phase,'security_status':j.security_status,
+                 'can_clear':self.can_clear(j),'can_retry':self.can_retry(j),'priority':j.priority,'scheduled_at':j.scheduled_at,
+                 'percent': j.percent, 'speed': j.speed, 'status': j.status, 'error': public_error(j),'error_code':j.error_code,'error_phase':j.error_phase,'phase':j.phase,'security_status':j.security_status,
                  'stage_seconds':self.traces[j.id].elapsed() if j.id in self.traces else 0,
                  'quality_summary':j.quality_summary,'attempts':j.workflow.get('attempts',0),
                  'total_bytes': j.total_bytes, 'downloaded_bytes': j.downloaded_bytes, 'eta': j.eta,
@@ -577,12 +717,13 @@ class DownloadManager:
                         elif success:
                             self._finished(job)
                         else:
-                            self._failed(job, job.error, now)
+                            self._failed(job, job.error, now, job.error_code)
                 except Exception as exc:
                     if state['cancel_flags'].get(job.url):
                         job.status, job.error = 'paused', ''
                     else:
-                        self._failed(job, str(exc), now)
+                        from services.diagnostics import error_code
+                        self._failed(job, str(exc), now, error_code(exc))
                 job.future = None
             for job in self.jobs:
                 if job.status == 'retry_wait' and now >= job.retry_at:
@@ -590,16 +731,68 @@ class DownloadManager:
                     dirty = True
             self.speed = self._throughput(now)
             active = sum(j.future is not None for j in self.jobs)
-            waiting = [j for j in self.jobs if j.status == 'queued']
+            wall_time = time.time()
+            waiting = []
+            for job in self.jobs:
+                if job.status != 'queued' or job.scheduled_at > wall_time:
+                    continue
+                if job.scheduled_at and not job.run_late and wall_time-job.scheduled_at > 60:
+                    job.status, job.recovery_reason = 'paused', 'paused'
+                    dirty = True
+                    continue
+                waiting.append(job)
+            def dispatch_order(job):
+                if job.skipped_turns >= 5:
+                    return (0, -job.skipped_turns)
+                return (1, not job.priority)
+            waiting.sort(key=dispatch_order)
             converting = any(j.status == 'converting' for j in self.jobs)
             if self.mode == 'auto':
                 self.controller.sample(now, self.speed, active, len(waiting),
                                        psutil.cpu_percent(), converting, self.budget.rate)
             # Existing work is not killed when the limit is reduced; stop dispatching.
             if not converting:
-                for job in waiting[:max(0, self.limit - active)]:
+                reserved = {}
+                for running in self.jobs:
+                    if running.future and running.total_bytes:
+                        volume = Path(running.path).anchor.casefold()
+                        reserved[volume] = reserved.get(volume,0) + remaining_space(running)
+                slots = self.limit - active
+                for job in waiting:
+                    if slots <= 0:
+                        break
+                    needed = remaining_space(job)
+                    if not self.worker and needed and Path(job.path).is_absolute():
+                        directory = Path(job.path)
+                        while not directory.exists() and directory != directory.parent:
+                            directory = directory.parent
+                        volume = directory.anchor.casefold()
+                        try:
+                            free = shutil.disk_usage(directory).free
+                        except OSError:
+                            free = 0
+                        if free < reserved.get(volume,0)+needed+32*1024**2:
+                            if reserved.get(volume):
+                                continue
+                            self._failed(job, 'disk full' if free else 'permission denied', now)
+                            dirty = True
+                            continue
+                        reserved[volume] = reserved.get(volume,0)+needed
                     job.status = 'starting'
+                    if job.scheduled_at:
+                        scheduled = job.scheduled_at
+                        job.scheduled_at = 0
+                        try:
+                            self._persist(required=True)
+                        except ValueError:
+                            job.scheduled_at, job.status = scheduled, 'paused'
+                            continue
+                    for other in waiting:
+                        if other.status == 'queued':
+                            other.skipped_turns += 1
+                    job.error_code=job.error_phase=''
                     job.future = self.executor.submit(self._execute, job)
+                    slots -= 1
                     dirty = True
             if dirty or self.pending_history or (active and self.clock() - self.last_checkpoint >= 2):
                 self._persist()
@@ -655,14 +848,26 @@ class DownloadManager:
         if job.playlist:
             return self._expand(job)
         from services.job_lifecycle import JobLifecycle
+        from services.diagnostics import diagnostic_operation, diagnostics, error_code
         trace=JobLifecycle(job,self.clock)
         with self.lock:self.traces[job.id]=trace
-        try:return self._execute_download(job,trace)
+        try:
+            with diagnostic_operation('desktop') as operation:
+                try:
+                    return self._execute_download(job,trace)
+                except DownloadPaused:
+                    raise
+                except Exception as error:
+                    code = error_code(error)
+                    stage = 'disk' if code in ('disk_full', 'file_access_denied') else operation.stage
+                    diagnostics.record(stage or 'download', job.url, code)
+                    raise
         finally:
             with self.lock:
                 trace.close();self.traces.pop(job.id,None)
 
     def _execute_download(self, job, trace):
+        from services.diagnostics import diagnostic_stage, diagnostics
         if job.publication_intent:
             from services.publication_recovery import recover_saved_file
             saved=recover_saved_file(job,lambda:bool(state['cancel_flags'].get(job.url)))
@@ -687,6 +892,7 @@ class DownloadManager:
                 with self.lock:self._persist(required=True)
                 return True
             job.publication_intent={}
+        diagnostic_stage('disk', job.url)
         Path(job.path).mkdir(parents=True, exist_ok=True)
         # Injected test workers retain their contract. New real downloads are
         # staged on the destination volume. Legacy partials migrate by rename,
@@ -705,6 +911,7 @@ class DownloadManager:
         from services.media_gate import MediaDiskGuard
         disk_guard = MediaDiskGuard(working_path)
         disk_guard.check()
+        diagnostics.record('disk', job.url, 'checked')
         def stage(code):
             from services.source_operation import PHASES
             if code in PHASES:
@@ -738,7 +945,7 @@ class DownloadManager:
                 job.size_estimated = not bool(data.get('total_bytes'))
                 job.eta = data.get('eta') if data['status'] == 'downloading' else None
                 job.speed = clean_ansi(data.get('_speed_str') or job.speed)
-                job.title = data['info_dict'].get('title') or job.title
+                job.title = job.custom_name or data['info_dict'].get('title') or job.title
                 job.thumbnail = data['info_dict'].get('thumbnail') or job.thumbnail
                 # The scheduler publishes at 5 Hz, rather than copying the full
                 # queue on every fragment/network block callback.
@@ -781,7 +988,7 @@ class DownloadManager:
                 job.source_signature=source_checkpoint(info)
                 job.is_live=bool(info.get('is_live'))
                 if job.is_live and info.get('duration'):job.recorded_seconds=info['duration']
-                job.title = info.get('title') or job.title
+                job.title = job.custom_name or info.get('title') or job.title
                 job.thumbnail = info.get('thumbnail') or job.thumbnail
                 job.media_key = media_key(job.url, info)
                 job.total_bytes = estimate_size(info) or job.total_bytes
@@ -790,6 +997,7 @@ class DownloadManager:
             from services.media_gate import check_media_header, contained_file, withhold, SecurityReviewError
             from services.output_validation import validate_output
             from services.malware_scan import scan_file
+            diagnostic_stage('output', job.url)
             with self.lock:
                 job.status, job.phase, job.security_status = 'converting', 'security_check', 'checking'
                 trace.stage('security_check')
@@ -825,6 +1033,9 @@ class DownloadManager:
                 raise OutputValidationError('Media changed during security checks; file withheld.')
             approved[path]=signature(after)
             trace.data['validated']=True
+            if info.get('extractor_key') == 'EmbeddedMedia':
+                verified_method[0] = info.get('discovery_method')
+            diagnostics.record('output', job.url, 'checked')
             return verified
         def completed(path):
             from services.file_security import mark_internet_file
@@ -834,6 +1045,7 @@ class DownloadManager:
                     from services.output_validation import OutputValidationError
                     raise OutputValidationError('Media has not passed security checks; file withheld.')
                 stage('saving_file')
+                diagnostic_stage('disk', job.url)
                 from services.media_gate import publish
                 from services.job_lifecycle import file_signature
                 def prepare(source,target):
@@ -843,7 +1055,7 @@ class DownloadManager:
                     job.publication_intent.update(state='created',target_signature=file_signature(target))
                     job.recovery_reason='publication'
                     with self.lock:self._persist(required=True)
-                path = publish(path, job.path, job.work_path,prepare,created)
+                path = publish(path, job.path, job.work_path,prepare,created,**({'name':job.custom_name} if job.custom_name else {}))
             mark_internet_file(path)
             with self.lock:
                 job.output_path = path
@@ -855,6 +1067,11 @@ class DownloadManager:
                     from services.recording_sessions import save_manifest
                     save_manifest(job,job.work_path)
                 self._persist(required=True)
+            diagnostics.record('disk', job.url, 'checked')
+            if (trace.data['validated'] and trace.data['published']
+                    and verified_method[0] in ('network','dom','adapter')):
+                from services.method_memory import preference
+                preference(job.url, 'verified')
         def thumbnail(path):
             with self.lock:
                 job.thumbnail=path
@@ -873,7 +1090,9 @@ class DownloadManager:
                 part_event(job,event,target,info,error_code)
                 self._persist(required=True)
         from utils.file_helpers import load_settings
+        verified_method = [None]
         request = dict(job.options, _transfer_mode=load_settings().get('transfer_mode','stable'), _stop_recording=lambda:job.stop_requested, _budget=self.budget, _record=self.record,_stage=stage,
+                       _failure_code=lambda code: setattr(job, 'error_code', code),
                        _error=lambda message: setattr(job, 'error', message),
                        _protocol_support=protocol_support, _metadata=metadata, _completed=completed,
                        _verify=verify if not self.worker else None,
@@ -906,7 +1125,7 @@ class DownloadManager:
                 if job.future is not None and job.status != 'converting':
                     state_actions.set_cancel_flag(job.url, True)
                     job.recovery_reason = 'shutdown'
-                elif job.future is None and job.status in ('queued', 'retry_wait'):
+                elif job.future is None and job.status in ('queued', 'retry_wait') and not job.scheduled_at:
                     state_actions.set_cancel_flag(job.url, True)
                     job.status, job.speed = 'paused', 'Duraklatıldı'
                     job.recovery_reason = 'shutdown'

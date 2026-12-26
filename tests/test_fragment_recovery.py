@@ -62,6 +62,8 @@ class FragmentRecoveryTests(unittest.TestCase):
                     permanent[0] = False
                 self.assertTrue(HlsFD(ydl, params).download(str(path), info)[0])
                 self.assertEqual(path.read_bytes(), b''.join(chunks.values()))
+                self.assertEqual(attempts['/0.ts'],1)
+                self.assertEqual(attempts['/2.ts'],1)
                 self.assertTrue(sleeps)
         finally:
             server.shutdown(); server.server_close(); thread.join(5)

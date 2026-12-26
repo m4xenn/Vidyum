@@ -61,4 +61,59 @@ vm.runInContext(code,context);
     assert.equal(e.run('downloadQueue.length'),0);
     await e.run('addLinksToQueue()');assert.equal(e.run('getVideoQualityOptions().length'),2);assert.equal(e.calls.length,0);
     console.log('14 bulk/source-quality UI flow checks passed');
+    const link='https://example.com/episode';
+    const html=fs.readFileSync('src/templates/index.html','utf8');
+    const start=html.slice(html.indexOf('        async function startDownload()')).split('</script>')[0];
+    for(const mode of ['preview','add','alreadyWaiting','cancel','closed','changed','download','downloadWaiting','trailer','live','playlist','downloadCancel']){
+        e=environment(link);
+        const timers=new Map(),requests=[];
+        let seq=0,finish;
+        const submissions=[];
+        const download=['download','downloadWaiting','trailer','live','playlist','downloadCancel'].includes(mode);
+        const token='a'.repeat(32);
+        Object.assign(e.context,{
+            downloadSubmitting:false,duplicateToken:null,selectedTracks:()=>({}),addToQueue:()=>e.run('addLinksToQueue()'),
+            sendDownload:async payload=>submissions.push(payload),
+            setTimeout(fn){timers.set(++seq,fn);return seq},clearTimeout(id){timers.delete(id)},
+            fetch:async(path,opts)=>{
+                if(path==='/site-inspection/cancel')return {ok:true};
+                const body=JSON.parse(opts.body);requests.push(body);
+                const result=requests.length===1?
+                    {status:'interaction_required',inspection_id:token,watch_verification:true,message:'Waiting'}:
+                    requests.length===2?{status:'waiting'}:
+                    mode==='closed'?{status:'closed'}:{status:'success',url:link,title:'Episode',video_qualities:[{label:'720p',value:'source:720:30'}]};
+                if(requests.length===3){
+                    if(mode==='trailer')result.content_scope='preview';
+                    if(mode==='live')result.is_live=true;
+                    if(mode==='playlist')result.is_playlist=true;
+                    if(mode==='cancel'||mode==='downloadCancel')await new Promise(done=>{finish=done});
+                }
+                return {ok:true,json:async()=>result};
+            }
+        });
+        vm.runInContext(fs.readFileSync('src/static/site-inspection.js','utf8'),e.context);
+        vm.runInContext(start,e.context);
+        e.get('qualityValue').value='max';
+        const tick=()=>{assert.equal(timers.size,1);const [[id,fn]]=timers;timers.delete(id);return fn()};
+        await e.run(mode==='add'?'addLinksToQueue()':mode==='download'?'startDownload()':'refreshSourceQuality()');
+        if(download && mode!=='download')await e.run('startDownload()');
+        if(mode==='alreadyWaiting')await e.run('addLinksToQueue()');
+        assert.equal(requests.length,1);
+        await tick();
+        assert.equal(requests[1].inspection_id,token);
+        if(mode==='changed')e.get('urlInput').value='https://example.com/other';
+        const done=tick();
+        if(mode==='cancel'||mode==='downloadCancel'){e.run('cancelSiteInspection()');finish()}
+        await done;
+        assert.equal(timers.size,0);
+        assert.equal(requests.length,mode==='changed'?2:3);
+        assert.equal(e.run('downloadQueue.length'),['add','alreadyWaiting'].includes(mode)||download&&mode!=='downloadCancel'?1:0,mode);
+        assert.equal(e.run('pastedMetadata.size'),['closed','cancel','changed','downloadCancel'].includes(mode)?0:1,mode);
+        assert.equal(submissions.length,['download','downloadWaiting'].includes(mode)?1:0,mode);
+        if(submissions.length){
+            assert.deepEqual([...submissions[0].urls],[link]);
+            assert.equal(submissions[0].quality,'max');
+        }
+    }
+    console.log('12 verification continuation, queue intent and cancellation flows passed');
 })().catch(error=>{console.error(error);process.exitCode=1;});

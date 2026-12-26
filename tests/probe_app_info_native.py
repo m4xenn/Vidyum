@@ -36,7 +36,7 @@ def main():
                 data=response.get_json()
                 result.update(status=data.get('status'),duration=data.get('duration'),
                     qualities=[item.get('value') for item in data.get('video_qualities',[])],
-                    handoffs=len(site_browser.handoffs),error_code=data.get('error_code'))
+                    handoffs=len(site_browser.handoffs),error_code=data.get('error_code'),message_key=data.get('message_key'))
             except Exception:
                 result['status']='failed'
             finally:

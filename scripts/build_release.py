@@ -40,6 +40,13 @@ def main():
     output = ROOT / 'releases' / f'v{version}'
     if output.exists():
         parser.error(f'{output} already exists. Use a new version; release files are not overwritten.')
+    compiler = Path(os.environ['SystemRoot']) / 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
+    if not compiler.is_file():
+        parser.error('The Windows .NET Framework C# compiler is required to build the update host.')
+    update_host = ROOT / 'dist/Updater/VidyumUpdateHost.exe'
+    update_host.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run([str(compiler), '/nologo', '/target:winexe', f'/out:{update_host}',
+                    str(ROOT / 'build_assets/VidyumUpdateHost.cs')], cwd=ROOT, check=True)
     (ROOT / 'version.json').write_text(json.dumps({'version': version}, indent=2) + '\n', encoding='utf-8')
     subprocess.run([sys.executable, '-m', 'PyInstaller', '--noconfirm', '--onefile', '--console', '--name', 'VDPBrowserBridge', '--distpath', 'dist/BrowserBridge', '--workpath', 'build/browser-host', '--specpath', 'build/browser-host', 'scripts/extension_native_host.py'], cwd=ROOT, check=True)
     subprocess.run([sys.executable, '-m', 'PyInstaller', '--noconfirm', '--clean', 'YoutubePro.spec'], cwd=ROOT, check=True)

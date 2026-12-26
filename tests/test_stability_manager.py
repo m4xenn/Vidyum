@@ -18,6 +18,27 @@ class StabilityManagerTests(unittest.TestCase):
   job=Job('https://example.com/video',{'format':'video','quality':'max'},str(self.folder),'',status='paused',is_live=True)
   job.recording_parts=[{'id':'b'*32,'state':'interrupted','bytes':100,'workspace':str(self.folder/'.vdp-work'/job.id),'file':'part.mkv'}]
   self.manager.jobs.append(job);return job
+ def test_player_diagnosis_survives_failed_worker_and_restart(self):
+  from concurrent.futures import Future
+  from services.site_browser import PlayerUnavailable
+  job=self.job()
+  job.status='starting'
+  job.future=Future()
+  job.future.set_exception(PlayerUnavailable(503))
+  self.manager.tick()
+  self.assertEqual(job.status,'error')
+  self.assertEqual(job.error_code,'player_http_503')
+  self.assertEqual(job.retry_count,0)
+  self.assertEqual(len(job.recording_parts),1)
+  self.assertEqual(self.store.load_queue()[0]['error_code'],'player_http_503')
+  restored=DownloadManager(store=self.store)
+  try:
+   restored.restore()
+   self.assertEqual(restored.jobs[0].error_code,'player_http_503')
+   self.assertEqual(restored.jobs[0].status,'error')
+   self.assertEqual(restored.jobs[0].recording_parts,job.recording_parts)
+  finally:restored.close()
+
  def test_removing_live_job_keeps_recovery_reference_in_history_after_restart(self):
   job=self.job();self.manager.remove(job.url)
   record=self.store.get_history(job.id)

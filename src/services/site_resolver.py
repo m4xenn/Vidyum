@@ -5,7 +5,7 @@ import ipaddress
 import re
 import threading
 import time
-from urllib.parse import urlsplit, urljoin
+from urllib.parse import urlsplit, urljoin, unquote
 
 import requests
 from services.site_browser import site_browser
@@ -190,7 +190,9 @@ class SiteResolver:
             def read_source():
                 if (data.get('source_types') or {}).get(stream)=='hls' or urlsplit(stream).path.lower().endswith('.m3u8'):
                     from services.hls_metadata import extract_hls
-                    raw=extract_hls(ydl,stream,self.media_identity(url),data['title'])
+                    token=data.get('_handoff_token')
+                    snapshot=self.browser.hls_snapshot(token,stream) if token else {}
+                    raw=extract_hls(ydl,stream,self.media_identity(url),data['title'],snapshot=snapshot)
                     return ydl.process_ie_result(raw,download=False)
                 if (data.get('source_types') or {}).get(stream)=='dash' or urlsplit(stream).path.lower().endswith('.mpd'):
                     from services.dash_metadata import extract_dash
@@ -247,6 +249,7 @@ class SiteResolver:
         if not info or info.get('has_drm'):
             raise ValueError('Video kaynağı kullanılamıyor veya korumalı.')
         info['content_scope']=data.get('content_scope','unknown')
+        info['discovery_method']=data.get('discovery_method','adapter')
         info.update(title=data['title'],webpage_url=url,original_url=url,
                     id=self.media_identity(url),extractor_key=self.extractor_key)
         if len(streams)>1:
@@ -270,7 +273,9 @@ def extract_media_info(ydl,url,fresh=False):
     if supported_page(url):
         try:
             return site_resolver.extract(ydl,url,fresh=fresh)
-        except BrowserRequired:
+        except BrowserRequired as prompt:
+            if prompt.verification or prompt.player_moved:
+                raise
             from services.extension_bridge import extension_bridge
             if extension_bridge.available():
                 return generic_resolver.extract(ydl,url,fresh=fresh)
@@ -280,9 +285,28 @@ def extract_media_info(ydl,url,fresh=False):
             return generic_resolver.extract(ydl,url,fresh=fresh)
     if generic_resolver.pending(url):
         return generic_resolver.extract(ydl,url,fresh=fresh)
+    from services.method_memory import preference
+    from services.site_browser import NoPlayerFound
+    attempted = False
+    if (getattr(generic_resolver.browser, 'enabled', False) is True
+            and not urlsplit(url).path.lower().endswith(('.mp4','.webm','.mp3','.mpd','.m3u8','.mkv','.m4a'))
+            and preference(url)):
+        from yt_dlp.extractor import gen_extractor_classes
+        if not any(cls.ie_key() != 'Generic' and cls.suitable(url) for cls in gen_extractor_classes()):
+            attempted = True
+            try:
+                return generic_resolver.extract(ydl,url,fresh=fresh)
+            except NoPlayerFound:
+                preference(url, 'reset')
     try:
         from services.youtube_region import extract_info
-        return extract_info(ydl,url,download=False)
+        info=extract_info(ydl,url,download=False)
     except (DownloadError, UnsupportedError) as exc:
-        if not can_discover_after(url,exc):raise
+        if attempted or not can_discover_after(url,exc):raise
         return generic_resolver.extract(ydl,url,fresh=fresh)
+    # HTML5 extraction may mistake a JS template inside an ad script for a video.
+    if not attempted and isinstance(info,dict) and info.get('extractor')=='html5':
+        formats=info.get('formats') or [info]
+        if all(re.search(r'\$\{[^{}]{1,160}\}',unquote(urlsplit(f.get('url') or '').path)) for f in formats):
+            return generic_resolver.extract(ydl,url,fresh=fresh)
+    return info

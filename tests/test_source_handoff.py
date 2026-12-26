@@ -151,9 +151,27 @@ class HandoffTests(unittest.TestCase):
         info=dict(self.info(),url='https://cdn.example/master.m3u8?sig=private')
         checkpoint=source_checkpoint(info)
         self.assertNotIn('private',json.dumps(checkpoint))
-        self.assertTrue(can_resume_embedded(checkpoint,info))
+        self.assertFalse(can_resume_embedded(checkpoint,info))
+        segmented = dict(info, fragments=[{'path':'init.mp4'}, {'path':'1.m4s','duration':4}])
+        self.assertTrue(can_resume_embedded(source_checkpoint(segmented),segmented))
+        changed = dict(segmented, fragments=[{'path':'init.mp4'}, {'path':'2.m4s','duration':4}])
+        self.assertFalse(can_resume_embedded(source_checkpoint(segmented),changed))
         self.assertFalse(can_resume_embedded(checkpoint,dict(info,url='https://cdn.example/master.m3u8?sig=changed')))
         self.assertFalse(can_resume_embedded({},info))
+
+    def test_signed_manifest_requires_matching_init_and_entire_timeline(self):
+        info=dict(self.info(),url='https://cdn.example/m?episode=1&sig=old',
+                  fragments=[{'url':'https://cdn.example/init'},
+                             {'url':'https://cdn.example/seg','duration':4}])
+        checkpoint=source_checkpoint(info)
+        new=dict(info,url='https://cdn.example/m?episode=1&sig=new')
+        self.assertTrue(can_resume_embedded(checkpoint,new))
+        self.assertFalse(can_resume_embedded(checkpoint,dict(new,url='https://cdn.example/m?episode=2&sig=new')))
+        for i, change in [(0,{'url':'https://cdn.example/other'}),(1,{'duration':3}),
+                          (1,{'byte_range':{'start':10}}),(1,{'url':'https://cdn.example/2'})]:
+            altered=copy.deepcopy(new)
+            altered['fragments'][i].update(change)
+            self.assertFalse(can_resume_embedded(checkpoint,altered))
 
 
 if __name__=='__main__':unittest.main()

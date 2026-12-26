@@ -86,4 +86,4 @@ def select_network_media(snapshot, network):
         headers[source]=dict(sources.get(source,{}).get('headers') or {})
         headers[source].setdefault('Referer',context['document'])
         headers[source].setdefault('User-Agent',snapshot.get('user_agent') or '')
-    return {'content_scope':'preview' if context.get('preview') else 'unknown','sources':selected,'document':context['document'],'discovery_method':'network','source_headers':headers,'source_types':{source:'hls' for source in selected if sources.get(source,{}).get('body_hls')}}
+    return {'content_scope':'preview' if context.get('preview') else 'unknown','sources':selected,'document':context['document'],'discovery_method':'network','source_headers':headers,'source_types':{source:'hls' for source in selected if sources.get(source,{}).get('kind')=='hls'}}

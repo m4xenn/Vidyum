@@ -8,7 +8,12 @@ import sys
 @lru_cache(maxsize=1)
 def catalog():
     root = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parents[1]))
-    return json.loads((root / 'static/message-locales.json').read_text(encoding='utf-8'))
+    copies=json.loads((root / 'static/message-locales.json').read_text(encoding='utf-8'))
+    from services.diagnostics import PLAYER_STATUSES
+    for texts in copies.values():
+        for status in PLAYER_STATUSES:
+            texts[f'error.player_http_{status}']=texts['error.player_unavailable']+f' (HTTP {status})'
+    return copies
 
 
 def current_language():

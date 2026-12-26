@@ -6,22 +6,29 @@ $taskName = "Vidyum Background Update $sid"
 $appExe = Join-Path $PSScriptRoot 'YoutubePro.exe'
 
 if ($Mode -eq 'Register') {
-    $powershell = Join-Path $PSHOME 'powershell.exe'
-    $arguments = '-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + $PSCommandPath + '" Check'
-    $action = New-ScheduledTaskAction -Execute $powershell -Argument $arguments -WorkingDirectory $PSScriptRoot
+    $hostExe = Join-Path $PSScriptRoot 'VidyumUpdateHost.exe'
+    $action = New-ScheduledTaskAction -Execute $hostExe -Argument 'Check' -WorkingDirectory $PSScriptRoot
+    $task = Get-ScheduledTask -TaskName $taskName -TaskPath '\' -ErrorAction SilentlyContinue
+    if ($task) {
+        if ($task.Actions.Count -ne 1 -or $task.Actions[0].Execute -ne $hostExe -or
+            $task.Actions[0].Arguments -ne 'Check' -or $task.Actions[0].WorkingDirectory -ne $PSScriptRoot) {
+            Set-ScheduledTask -TaskName $taskName -TaskPath '\' -Action $action | Out-Null
+        }
+        exit 0
+    }
     $interval = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(30) -RepetitionInterval (New-TimeSpan -Minutes 30)
     $logon = New-ScheduledTaskTrigger -AtLogOn -User $sid
     $principal = New-ScheduledTaskPrincipal -UserId $sid -LogonType Interactive -RunLevel Limited
     $settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -AllowStartIfOnBatteries `
         -DontStopIfGoingOnBatteries -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 20)
-    Register-ScheduledTask -TaskName $taskName -Action $action -Trigger @($interval, $logon) `
+    Register-ScheduledTask -TaskName $taskName -TaskPath '\' -Action $action -Trigger @($interval, $logon) `
         -Principal $principal -Settings $settings -Force | Out-Null
     exit 0
 }
 
 if ($Mode -eq 'Unregister') {
-    if (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue) {
-        Unregister-ScheduledTask -TaskName $taskName -Confirm:$false
+    if (Get-ScheduledTask -TaskName $taskName -TaskPath '\' -ErrorAction SilentlyContinue) {
+        Unregister-ScheduledTask -TaskName $taskName -TaskPath '\' -Confirm:$false
     }
     exit 0
 }

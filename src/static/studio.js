@@ -51,7 +51,7 @@ function updateStudioTexts() {
     if(typeof updateWorkspaceTexts === 'function') updateWorkspaceTexts();
 }
 document.addEventListener('DOMContentLoaded', () => {
-    updateStudioTexts();
+    // updateTexts() already localized the studio, workspace and nested panels.
     const queue = document.getElementById('queueContainer');
     function syncQueue() {
         const count = queue.children.length;

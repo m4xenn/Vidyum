@@ -45,14 +45,17 @@ def progress_hook(d):
             state_actions.update_item_progress(url, percent=100, status="converting")
 
 def _download_single(url, ydl_opts, save_path, req_opts, folder_id=None):
+    from services.diagnostics import diagnostic_operation
     from services.source_operation import source_operation
     from services.output_validation import validation_session
-    with validation_session(),source_operation(req_opts.get('_stage'),retain=True,cancelled=lambda:bool(state['cancel_flags'].get(url))):
+    with diagnostic_operation('desktop'),validation_session(),source_operation(req_opts.get('_stage'),retain=True,cancelled=lambda:bool(state['cancel_flags'].get(url)),url=url):
         return _download_single_impl(url,ydl_opts,save_path,req_opts,folder_id)
 
 
 def _download_single_impl(url, ydl_opts, save_path, req_opts, folder_id=None):
-    from services.diagnostics import diagnostics, DiagnosticLogger
+    from services.diagnostics import (
+        current_diagnostic_stage, diagnostics, DiagnosticLogger, diagnostic_method, error_code,
+    )
     from services.source_operation import current_operation,report_stage
     from services.source_recovery import forbidden,same_media,has_partial,refresh_source,EMBEDDED,template_has_partial,can_resume_embedded,source_checkpoint
     operation=current_operation()
@@ -62,7 +65,7 @@ def _download_single_impl(url, ydl_opts, save_path, req_opts, folder_id=None):
     denied=[False]
     policy_ticket=None;policy_bytes=0;policy_success=False;policy_failed=False
     policy_streams={};policy_first=None;policy_last=None
-    from core.fragment_policy import fragment_policy
+    from core.fragment_policy import fragment_policy, attach_fragment_cleanup
     def warning(message):
         nonlocal policy_failed
         from services.diagnostics import error_code
@@ -102,6 +105,7 @@ def _download_single_impl(url, ydl_opts, save_path, req_opts, folder_id=None):
         from services.media_process import install_yt_dlp_guard
         install_yt_dlp_guard()
         with YoutubeDL(ydl_opts) as ydl:
+            attach_fragment_cleanup(ydl)
             from services.secure_transport import attach_network_guard
             attach_network_guard(ydl)
             from services.merge_recovery import attach_merge_recovery
@@ -174,6 +178,11 @@ def _download_single_impl(url, ydl_opts, save_path, req_opts, folder_id=None):
             final_filename = f"{base_name}.{final_ext}"
             if req_opts.get('_resume_target') and info.get('extractor_key') in EMBEDDED and has_partial(final_filename) and not can_resume_embedded(req_opts.get('_source_signature'),info):
                 raise ValueError('Kısmi dosya korundu. Kaynak veya format değiştiği için yeni indirme gerekiyor.')
+            from services.source_recovery import guard_resume
+            if req_opts.get('_resume_target') and info.get('extractor_key') in EMBEDDED and has_partial(final_filename):
+                guard_resume(ydl, info)
+            diagnostic_method(info)
+            diagnostics.record('metadata', url, 'resolved')
             if req_opts.get('_metadata'):req_opts['_metadata'](info)
 
             from core.output_paths import reserve_output
@@ -234,7 +243,8 @@ def _download_single_impl(url, ydl_opts, save_path, req_opts, folder_id=None):
             except Exception as error:
                 if refreshed or not forbidden(error) or info.get('extractor_key') not in EMBEDDED:raise
                 partial=bool(received[0] or has_partial(final_filename))
-                if partial and not all(source_checkpoint(info).get('_representations') or [None]):
+                checkpoint = source_checkpoint(info)
+                if partial and not (all(checkpoint['_representations']) or all(checkpoint['_fragments'])):
                     raise ValueError('403: Kısmi dosya korundu. Kaynak değişikliğiyle güvenli devam doğrulanamadı; yeni indirme gerekiyor.') from error
                 operation.release();report_stage('refreshing_source')
                 diagnostics.record('download',url,'source_refresh')
@@ -243,7 +253,7 @@ def _download_single_impl(url, ydl_opts, save_path, req_opts, folder_id=None):
                 if renewed.get('source_status')=='partial':
                     from services.media_preflight import PartialSourceError
                     raise PartialSourceError()
-                if partial and not can_resume_embedded(source_checkpoint(info),renewed):
+                if partial and not can_resume_embedded(checkpoint,renewed):
                     raise ValueError('403: Kısmi dosya korundu. Yenilenen dosya aynı temsil olarak doğrulanamadı.') from error
                 if not same_media(info,renewed):
                     raise ValueError('403: Yenilenen kaynağın aynı video ve format olduğu doğrulanamadı.') from error
@@ -254,6 +264,8 @@ def _download_single_impl(url, ydl_opts, save_path, req_opts, folder_id=None):
                 report_stage('validating_source')
                 denied[0]=False
                 info=renewed
+                if partial:
+                    guard_resume(ydl, info)
                 if req_opts.get('_metadata'):req_opts['_metadata'](info)
                 result=ydl.process_ie_result(renewed,download=True)
             if result and os.path.isfile(final_filename):
@@ -288,7 +300,13 @@ def _download_single_impl(url, ydl_opts, save_path, req_opts, folder_id=None):
             state_actions.update_item_progress(url, status='paused')
             pass # Handled
         else:
-            diagnostics.record(phase[0], url, error=e)
+            code = error_code(e)
+            stage = current_diagnostic_stage()
+            if code in ('disk_full', 'file_access_denied'):
+                stage = 'disk'
+            diagnostics.record(stage or phase[0], url, code)
+            if req_opts.get('_failure_code'):
+                req_opts['_failure_code'](code)
             if req_opts.get('_error'):
                 req_opts['_error'](str(e))
             state_actions.update_item_progress(url, status="error")

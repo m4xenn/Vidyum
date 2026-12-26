@@ -1,8 +1,42 @@
 """Opt-in probes between VOD jobs, with rollback; no mid-file transport changes."""
 import hashlib
+from functools import wraps
 import threading
 import time
 from urllib.parse import urlsplit
+
+
+_install_lock = threading.Lock()
+
+
+def attach_fragment_cleanup(ydl):
+    """Release the VOD output on transport errors before a Windows retry."""
+    from yt_dlp.downloader.fragment import FragmentFD
+
+    # The downloader class is chosen inside YoutubeDL.dl. Scope cleanup to
+    # explicitly opted-in instances, leaving other clients and live I/O alone.
+    with _install_lock:
+        original = getattr(FragmentFD, 'download_and_append_fragments', None)
+        if original is None:
+            return
+        if not getattr(original, '_vidyum_cleanup', False):
+            @wraps(original)
+            def guarded(fd, ctx, *args, **kwargs):
+                try:
+                    return original(fd, ctx, *args, **kwargs)
+                except BaseException:
+                    # The HTTP downloader can raise before the fragment retry
+                    # handler runs. Its traceback then keeps the .part open.
+                    if (getattr(fd.ydl, '_vidyum_fragment_cleanup', False) is True
+                            and not ctx.get('live') and ctx.get('tmpfilename') not in (None, '-')):
+                        stream = ctx.get('dest_stream')
+                        if stream is not None and not stream.closed:
+                            stream.close()
+                    raise
+
+            guarded._vidyum_cleanup = True
+            FragmentFD.download_and_append_fragments = guarded
+    ydl._vidyum_fragment_cleanup = True
 
 
 class FragmentPolicy:

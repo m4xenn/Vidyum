@@ -18,6 +18,17 @@ async function render(){
   }
   if(!status?.connected)ordered.push(node('connection','p',t('disconnected')));
   if(!jobs.length&&status?.connected)ordered.push(node('empty','p',t('empty')));
+  if(!jobs.length && status?.connected){
+   const labels={en:'Download with Vidyum',tr:'Vidyum ile indir',de:'Mit Vidyum herunterladen',es:'Descargar con Vidyum',
+    fr:'Télécharger avec Vidyum',pt:'Baixar com Vidyum',ru:'Скачать через Vidyum',zh:'使用 Vidyum 下载',ja:'Vidyum でダウンロード',hi:'Vidyum से डाउनलोड करें'};
+   const download=node('download','button',labels[language]||labels.en);
+   download.onclick=async()=>{
+    download.disabled=true;
+    if(await chrome.runtime.sendMessage({type:'download-active'}))window.close();
+    else {download.disabled=false;download.textContent=t('connectError');}
+   };
+   ordered.push(download);
+  }
   for(const j of jobs){
    ordered.push(node(j.id+':state','p',j.state));
    const open=node(j.id+':open','button',t('open'));open.onclick=()=>chrome.runtime.sendMessage({type:'focus',id:j.id});ordered.push(open);

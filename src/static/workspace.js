@@ -31,11 +31,16 @@ function workspaceRowState(row) {
  if(row.dataset.status==='error') return 'error';
  return 'waiting';
 }
-function filterWorkspaceQueue() {
+function filterWorkspaceQueue(existing) {
  const inQueue=document.querySelector('.workspace-content').dataset.view==='queue';
  const query=document.getElementById('queueSearch').value.trim().toLocaleLowerCase();
  const filter=document.getElementById('queueFilter').value;
- const rows=[...document.querySelectorAll('#queueContainer > .queue-item')];
+ const rows=Array.isArray(existing)?existing:[...document.querySelectorAll('#queueContainer > .queue-item')];
+ if(!inQueue||(!query && filter==='all')){
+  for(const row of rows)if(row.hidden)row.hidden=false;
+  document.getElementById('queueNoResults').hidden=true;
+  return;
+ }
  let visible=0;
  rows.forEach(row=>{
   // Full URLs are retained in the source title attribute, not only the short hostname.
@@ -100,7 +105,7 @@ function updateWorkspaceQueue() {
  const status=document.getElementById('workspaceQueueStatus');
  const message=labels.length ? labels.join(' · ') : copy[5];
  if(status.textContent!==message) status.textContent=message;
- filterWorkspaceQueue();
+ filterWorkspaceQueue(rows);
 }
 function updateWorkspaceTexts() {
  const copy=workspaceCopy[currentLang] || workspaceCopy.en;
@@ -128,7 +133,6 @@ function updateWorkspaceTexts() {
  updateWorkspaceQueue();
 }
 document.addEventListener('DOMContentLoaded',()=>{
- updateWorkspaceTexts();
  document.querySelector('[data-workspace=new]').setAttribute('aria-current','page');
  document.querySelector('[data-workspace=new]').addEventListener('click',()=>setWorkspaceView('new'));
  document.querySelector('[data-workspace=queue]').addEventListener('click',()=>setWorkspaceView('queue'));
@@ -147,5 +151,44 @@ document.addEventListener('DOMContentLoaded',()=>{
   document.getElementById('queueFilter').value='all';
   filterWorkspaceQueue(); document.getElementById('queueSearch').focus();
  });
- new MutationObserver(updateWorkspaceQueue).observe(document.getElementById('queueContainer'),{childList:true,subtree:true,attributes:true,attributeFilter:['data-status']});
+ const container=document.getElementById('queueContainer');
+ let scheduled=false;
+ new MutationObserver(changes=>{
+  if(scheduled || !changes.some(change=>change.target===container || change.type==='attributes' ||
+      change.target.classList?.contains('queue-title')))return;
+  scheduled=true;
+  requestAnimationFrame(()=>{scheduled=false;updateWorkspaceQueue();});
+ }).observe(container,{childList:true,subtree:true,attributes:true,attributeFilter:['data-status']});
 });
+function updateQueueOrder(row,item,position) {
+    const container = document.getElementById('queueContainer');
+    if (container.children[position] !== row) container.insertBefore(row,container.children[position] || null);
+    let controls = row.querySelector('.queue-order');
+    if (!item.id || item.status !== 'queued') {
+        controls?.remove();
+        return;
+    }
+    const key = JSON.stringify([item.id,item.priority,item.scheduled_at,currentLang]);
+    if (controls?.dataset.key === key) return;
+    controls?.remove();
+    controls = document.createElement('div');
+    controls.className = 'queue-order';
+    controls.dataset.key = key;
+    if (item.scheduled_at) controls.textContent = new Date(item.scheduled_at*1000).toLocaleString(currentLang);
+    for (const [action,icon] of [['up','↑'],['down','↓'],['priority',item.priority?'★':'☆']]) {
+        const button = document.createElement('button');
+        button.type='button';
+        button.textContent=icon;
+        button.title=appMessage('order.'+action);
+        button.setAttribute('aria-label',button.title);
+        if(action==='priority') button.setAttribute('aria-pressed',String(item.priority));
+        button.onclick=async()=>{
+            try {
+                const response=await fetch('/queue/reorder',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:item.id,action})});
+                if(!response.ok)throw new Error();
+            } catch (_) { showToast(appMessage('generic'),true); }
+        };
+        controls.append(button);
+    }
+    row.querySelector('.queue-title').parentElement.append(controls);
+}

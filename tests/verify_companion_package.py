@@ -44,14 +44,28 @@ try:
  report['checks'].append('Download controls, ten live guide images, stable transfer default and new guarded APIs present in frozen app')
  report['checks'].append('Bundled extension, icons, ten localized help images, native executable and live setup API present')
  assert data['package_ready'] and not data['prepared']
+ assert not data['issue'] and not data['can_repair'] and not data['live_versions']
+ code,error=api(base,'/browser-companion/action',{'action':'repair'})
+ assert code==400 and error['code']=='manual_setup'
  code,error=api(base,'/browser-companion/action',{'action':'prepare','browser':'brave','consent':False})
  assert code==400 and error['code']=='consent_required'
  assert not (profile/'local/VideoDownloaderPro').exists()
  report['checks'].append('No local registration/files written without consent')
+ old=json.dumps({'type':'poll','extension_id':data['extension_id'],'version':'0.4.1'}).encode()
+ subprocess.run([str(host)],input=struct.pack('<I',len(old))+old,stdout=subprocess.PIPE,stderr=subprocess.PIPE,env=env,startupinfo=startup,timeout=8,check=True)
+ code,state=api(base,'/browser-companion/status',{})
+ assert state['issue']=='manual' and state['live_versions']==['0.4.1'] and not state['connected']
+ assert not state['can_repair'] and not state['prepared']
+ report['checks'].append('Unmanaged old extension detected without registering or replacing it')
  payload=json.dumps({'type':'poll','extension_id':data['extension_id'],'version':manifest['version']}).encode()
  completed=subprocess.run([str(host)],input=struct.pack('<I',len(payload))+payload,stdout=subprocess.PIPE,stderr=subprocess.PIPE,env=env,startupinfo=startup,timeout=8)
  length=struct.unpack('<I',completed.stdout[:4])[0];reply=json.loads(completed.stdout[4:4+length]);assert reply['jobs']==[] and reply['language'] in ('tr','en','de','es','fr','pt','ru','zh','ja','hi')
  code,state=api(base,'/browser-companion/status',{});assert state['connected']
+ assert manifest['version'] in state['live_versions']
+ time.sleep(8.5)
+ code,state=api(base,'/browser-companion/status',{})
+ assert not state['live_versions'] and not state['issue'] and not state['connected']
+ report['checks'].append('No outdated warning when browser stops responding')
  report['checks'].append('Bundled native executable exchanges real stdio frames with frozen bridge; current-version status updates')
  report['status']='passed'
 finally:

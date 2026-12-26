@@ -2,9 +2,57 @@
 import os
 from pathlib import Path
 import threading
+import re
 
 _lock = threading.RLock()
 _active = set()
+
+
+def safe_component(value):
+    if not isinstance(value, str):
+        return ''
+    name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', '_', value).strip(' .')
+    name = name.encode('utf-16-le', 'ignore')[:144].decode('utf-16-le', 'ignore').rstrip(' .')
+    if re.fullmatch(r'(CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])', name.split('.')[0].rstrip(), re.I):
+        name = '_' + name
+    return name
+
+
+def output_name(value):
+    if not isinstance(value,str):
+        raise ValueError('Geçersiz dosya adı.')
+    value = re.sub(r'\.(mp3|wav|m4a|opus|mp4|mkv|webm)$','',value.strip(),flags=re.I)
+    name = safe_component(value)
+    if not name:
+        raise ValueError('Geçersiz dosya adı.')
+    return name
+
+
+def organized_folder(root, layout, info):
+    parts = []
+    if layout == 'film' and info.get('movie') and re.fullmatch(r'(?:19|20)\d\d',str(info.get('release_year'))):
+        parts = [f"{info['movie']} ({info['release_year']})"]
+    elif layout == 'series' and info.get('series'):
+        season, episode = info.get('season_number'), info.get('episode_number')
+        if all(type(n) is int and 0 <= n <= 9999 for n in (season,episode)):
+            parts = [info['series'], f'S{season:02}', f'E{episode:02}']
+    elif layout == 'channel':
+        parts = [info.get('extractor_key'), info.get('channel')]
+    elif layout == 'music':
+        parts = [info.get('artist')]
+    if not parts:
+        return root
+    path = Path(root)
+    for value in parts:
+        component = safe_component(value)
+        if not component:
+            return root
+        path /= component
+        if path.is_symlink() or path.is_junction():
+            raise ValueError('Invalid recovery folder.')
+    if len(str(path).encode('utf-16-le')) > 380:
+        return root
+    return str(path)
 
 
 class OutputReservation:

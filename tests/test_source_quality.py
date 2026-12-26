@@ -17,6 +17,21 @@ FORMATS=[{'format_id':str(h)+'-'+str(f),'url':f'https://example.com/{h}-{f}.mp4'
          for h,f in [(720,30),(1080,30),(1080,60),(2160,30)]]
 
 class SourceQualityTests(unittest.TestCase):
+    def test_same_resolution_codec_choices_and_audio(self):
+        video = dict(FORMATS[1], acodec='none', filesize=1000, dynamic_range='SDR')
+        alt = dict(video, vcodec='av01', dynamic_range='HDR10',format_id='alt')
+        audio = dict(vcodec='none', acodec='aac',filesize=200)
+        choices = source_qualities({'formats':[video,alt,audio]})
+        self.assertEqual(len(choices),2)
+        self.assertEqual({c['total_bytes'] for c in choices}, {1200})
+        self.assertEqual(len({c['value'] for c in choices}),2)
+        self.assertEqual(source_qualities({'formats':[dict(video,acodec='aac'),audio]})[0]['total_bytes'],1000)
+
+    def test_lower_fps_cannot_replace_missing_choice(self):
+        from yt_dlp.utils import ExtractorError
+        with self.assertRaisesRegex(ExtractorError, 'Requested format is not available'):
+            self.choose('source:1080:60',FORMATS[:2])
+
     def choose(self,quality,formats):
         options=get_ydl_opts('video',quality,str(ROOT),0,False,lambda _:None,'')
         with YoutubeDL({'quiet':True,'skip_download':True,'format':options['format'],
@@ -52,6 +67,18 @@ class SourceQualityTests(unittest.TestCase):
     def test_unknown_sizes_not_presented_as_complete(self):
         choices=source_qualities({'formats':[dict(FORMATS[0],acodec='none',filesize=1000)]})
         self.assertIsNone(choices[0]['total_bytes'])
+
+    def test_estimates_follow_selected_language_only_when_unambiguous(self):
+        video=dict(FORMATS[0],acodec='none',filesize=1000)
+        audio=dict(vcodec='none',acodec='aac',language='tr',filesize=200)
+        info={'formats':[video,audio,dict(audio,language='en',filesize=300)]}
+        choice=source_qualities(info)[0]
+        self.assertIsNone(choice['total_bytes'])
+        self.assertEqual(choice['language_sizes']['tr']['total_bytes'],1200)
+        self.assertEqual(choice['language_sizes']['en']['total_bytes'],1300)
+        info['formats'].append(dict(audio,filesize=400))
+        self.assertNotIn('tr',source_qualities(info)[0]['language_sizes'])
+        self.assertFalse(source_qualities(dict(info,is_live=True))[0]['language_sizes'])
 
     def test_catalog_keeps_only_public_quality_metadata(self):
         catalog=MediaCatalog();catalog.remember('https://example.com/video',{'formats':FORMATS})

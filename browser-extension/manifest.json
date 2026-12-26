@@ -1,11 +1,12 @@
 {
   "manifest_version": 3,
   "name": "Vidyum Companion",
-  "version": "0.4.1",
+  "version": "0.4.15",
   "description": "Find the video in a tab requested by Vidyum.",
   "permissions": [
     "nativeMessaging",
     "webRequest",
+    "declarativeNetRequestWithHostAccess",
     "alarms",
     "storage"
   ],
@@ -14,7 +15,7 @@
     "https://*/*"
   ],
   "background": {
-    "service_worker": "background.js"
+    "service_worker": "worker-0.4.15.js"
   },
   "action": {
     "default_popup": "popup.html",
@@ -33,6 +34,8 @@
         "https://*/*"
       ],
       "js": [
+        "ad-style.js",
+        "media-observer.js",
         "content.js"
       ],
       "all_frames": true,

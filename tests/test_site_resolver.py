@@ -85,6 +85,34 @@ class ResolverTests(unittest.TestCase):
         with patch.object(app.site_browser,'show') as show:
             r=app.app.test_client().post('/site-inspection/show',json={'inspection_id':'a'*32},headers={'Origin':'https://evil.example'})
         self.assertEqual(r.status_code,403);show.assert_not_called()
+    def test_waiting_poll_does_not_extract_or_navigate(self):
+        token='a'*32
+        window=Mock()
+        window.evaluate_js.return_value={'verification':True}
+        session=dict(token=token,window=window,closed=False,evaluation_result={'verification':True})
+        with patch.object(app.site_browser,'session',session),patch.object(app,'extract_media_info',side_effect=BrowserRequired(token,verification=True)) as extract:
+            client=app.app.test_client()
+            first=client.post('/get-info',json={'url':PAGE}).json
+            self.assertTrue(first['watch_verification'])
+            for url,key,expected in [(PAGE,token,'waiting'),(EMBED,token,'closed'),(PAGE,'b'*32,'closed')]:
+                result=client.post('/get-info',json={'url':url,'inspection_id':key}).json
+                self.assertEqual(result['status'],expected)
+            self.assertEqual(extract.call_count,1)
+            window.evaluate_js.assert_called_once()
+            window.load_url.assert_not_called()
+            window.show.assert_not_called()
+            session['closed']=True
+            self.assertEqual(app.site_browser.inspection_state(token,PAGE),'closed')
+
+    def test_verification_finishes_in_original_window(self):
+        browser=SiteBrowser()
+        window=Mock()
+        window.evaluate_js.side_effect=[None,{'verification':False,'url':PAGE}]
+        browser.session=dict(token='a'*32,closed=False,window=window,inspection_page=PAGE,
+                             evaluation_result={'verification':True})
+        self.assertEqual(browser.inspection_state('a'*32,PAGE),'waiting')
+        self.assertEqual(browser.inspection_state('a'*32,PAGE),'ready')
+        window.load_url.assert_not_called()
     def test_inspection_show_and_cancel(self):
         with patch.object(app.site_browser,'show') as show,patch.object(app.site_browser,'close') as close:
             for action in ['show','cancel']:

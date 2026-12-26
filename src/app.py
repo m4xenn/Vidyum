@@ -45,8 +45,8 @@ from services.app_update_service import AppUpdater, installed_scope
 from services.download_store import DownloadStore
 from services.media_catalog import MediaCatalog
 from services.language_service import SUPPORTED_LANGUAGES, system_language
-from services.site_browser import site_browser, BrowserRequired
-from services.diagnostics import diagnostics, DiagnosticLogger
+from services.site_browser import site_browser, BrowserRequired, NoPlayerFound
+from services.diagnostics import diagnostics, DiagnosticLogger, diagnostic_method, diagnostic_operation
 from services.source_operation import source_operation,source_progress
 # --- FAZ 1: Utils modülleri ---
 from utils.i18n import py_i18n, get_i18n
@@ -157,9 +157,82 @@ def localize_response_message(response):
 # py_i18n, get_i18n → utils/i18n.py (FAZ 1)
 
 
+@app.post('/profiles/save')
+def save_profile():
+    if not update_request_allowed():
+        return jsonify(status='error'),403
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or not isinstance(data.get('name'),str):
+        return jsonify(status='error'),400
+    name = data['name'].strip()
+    destination = state.get('current_download_path')
+    if not name or len(name)>48 or not destination:
+        return jsonify(status='error',message_key='folder_missing'),400
+    from services.track_selection import normalize_tracks
+    from services.media_quality import container_option
+    from services.source_quality import parse_source_quality
+    kind, quality = data.get('format'), data.get('quality')
+    if not ((kind=='audio' and quality in ('mp3','m4a','wav','opus')) or
+            (kind=='video' and (quality in ('max','8k','4k','1080p','720p') or parse_source_quality(quality)))):
+        return jsonify(status='error'),400
+    try:
+        profile = dict(name=name,path=str(destination),format=kind,quality=quality,
+                       embed_subs=data.get('embed_subs') is True,video_container=container_option(data),
+                       **normalize_tracks(data))
+        with operation_lock:
+            settings = load_settings()
+            profiles = [p for p in settings.get('profiles',[]) if p.get('name') != name]
+            if len(profiles)>=32:
+                return jsonify(status='error'),409
+            settings['profiles'] = [*profiles,profile]
+            save_settings_to_file(settings)
+        return jsonify(status='success',profile=profile)
+    except (OSError,ValueError,TypeError):
+        return jsonify(status='error',message_key='settings_failed'),400
+
+
+@app.post('/companion/command')
+def companion_command():
+    if not update_request_allowed():
+        return jsonify(status='error'),403
+    from services.extension_bridge import extension_bridge
+    return jsonify(command=extension_bridge.take_command())
+
+
+def remember_destination(settings,path):
+    if settings.get('remember_folder',True):
+        settings['recent_folders'] = [path]+[p for p in settings.get('recent_folders',[]) if p!=path][:4]
+
+
+@app.post('/recent-folder')
+def recent_folder():
+    if not update_request_allowed():
+        return jsonify(status='error'),403
+    data=request.get_json(silent=True)
+    path=data.get('path') if isinstance(data,dict) else None
+    with operation_lock:
+        settings=load_settings()
+        if path not in settings.get('recent_folders',[]) or not os.path.isdir(path) or not os.access(path,os.W_OK):
+            return jsonify(status='error',message_key='folder_missing'),409
+        remember_destination(settings,path)
+        save_settings_to_file(settings)
+        state['current_download_path']=path
+        return jsonify(status='success',path=path,folders=settings['recent_folders'])
+
+
 @app.route('/get-settings')
 def get_settings_route():
     return jsonify(load_settings())
+
+
+@app.post('/methods/clear')
+def clear_methods():
+    if not update_request_allowed():
+        return jsonify(status='error'), 403
+    from services.method_memory import preference
+    if preference(action='clear'):
+        return jsonify(status='success')
+    return jsonify(status='error'), 503
 
 @app.route('/onboarding/complete', methods=['POST'])
 def complete_onboarding():
@@ -177,7 +250,7 @@ def complete_onboarding():
 @app.route('/save-settings', methods=['POST'])
 def save_settings_route():
     data = request.get_json(silent=True)
-    if not isinstance(data, dict):
+    if not isinstance(data, dict) or 'profiles' in data or 'recent_folders' in data:
         return jsonify(status='error', message='Geçersiz ayarlar.'), 400
     try:
         with operation_lock:
@@ -186,6 +259,8 @@ def save_settings_route():
             if rate != existing.get('speed_limit_mbps') and not re.fullmatch(r'[0-9]+', rate):
                 raise ValueError('Geçersiz toplam hız sınırı.')
             settings = normalize_settings(dict(existing, **data))
+            if settings.get('remember_folder',True) and state.get('current_download_path'):
+                remember_destination(settings,state['current_download_path'])
             download_manager.check_configuration(settings['concurrency_mode'], settings['concurrent_downloads'], bytes_per_second(settings))
             save_settings_to_file(settings)
             download_manager.configure(settings['concurrency_mode'], settings['concurrent_downloads'], bytes_per_second(settings))
@@ -209,6 +284,45 @@ def queue_action(action):
         return jsonify(status='success')
     except ValueError as exc:
         return jsonify(status='error', message=str(exc)), 409
+
+
+@app.post('/queue/clear')
+def clear_selected():
+    if not update_request_allowed():return jsonify(status='error'),403
+    data=request.get_json(silent=True)
+    if not isinstance(data,dict) or any(not isinstance(data.get(k),list) or not all(isinstance(i,str) for i in data[k]) for k in ('ids','drafts')):
+        return jsonify(status='error'),400
+    ensure_download_state()
+    with operation_lock:
+        return jsonify(count=download_manager.clear_selected(set(data['ids']),set(data['drafts'])))
+
+
+@app.post('/queue/retry-failed')
+def retry_failed():
+    if not update_request_allowed():
+        return jsonify(status='error'),403
+    data = request.get_json(silent=True)
+    ids = data.get('ids') if isinstance(data,dict) else None
+    if not isinstance(ids,list) or not all(isinstance(i,str) for i in ids):
+        return jsonify(status='error'),400
+    ensure_download_state()
+    with operation_lock:
+        return jsonify(count=download_manager.retry_failed(set(ids)))
+
+
+@app.post('/queue/reorder')
+def queue_reorder():
+    if not update_request_allowed():
+        return jsonify(status='error'),403
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify(status='error'),400
+    ensure_download_state()
+    try:
+        download_manager.reorder(data.get('id'),data.get('action'),data.get('before'))
+        return jsonify(status='success')
+    except ValueError:
+        return jsonify(status='error'),409
 
 
 @app.route('/pause', methods=['POST'])
@@ -263,8 +377,9 @@ def set_lang():
         with operation_lock:
             if data.get('persist', True):
                 settings = load_settings()
-                settings['language'] = lang
-                save_settings_to_file(settings)
+                if settings.get('language') != lang:
+                    settings['language'] = lang
+                    save_settings_to_file(settings)
             state['current_lang'] = lang
             state['ui_language_selected'] = True
         return jsonify(status='success')
@@ -297,7 +412,12 @@ def set_theme():
 def home():
     ensure_download_state()
     settings = load_settings()
-    return render_template('index.html', message_locales=message_catalog(), message_aliases=message_aliases(), default_path=state.get('current_download_path') or "Lütfen Klasör Seçiniz...", current_version=CURRENT_VERSION, system_language=system_language(), saved_language=settings.get('language'), saved_theme=settings.get('theme'), welcome_seen=settings.get('welcome_seen') is True,
+    if not state.get('current_download_path') and settings.get('remember_folder',True) and settings.get('recent_folders'):
+        path=settings['recent_folders'][0]
+        if os.path.isdir(path) and os.access(path,os.W_OK):
+            state['current_download_path']=path
+    from services.diagnostics import ORIGINS
+    return render_template('index.html', diagnosis_origins=ORIGINS, message_locales=message_catalog(), message_aliases=message_aliases(), default_path=state.get('current_download_path') or "Lütfen Klasör Seçiniz...", current_version=CURRENT_VERSION, system_language=system_language(), saved_language=settings.get('language'), saved_theme=settings.get('theme'), welcome_seen=settings.get('welcome_seen') is True,
                            installed_update=app_updater.installed_notes(), user_install=installed_scope() == 'user',
                            background_updates=not app_updater.disabled_path.exists())
 
@@ -308,8 +428,13 @@ def select_folder():
     except FolderDialogError as error:
         return jsonify(status='error', message=ui_message(error.key)), 409 if error.key=='folder_dialog_busy' else 503
     if path:
-        state["current_download_path"] = path
-        return jsonify({"status": "success", "path": path})
+        with operation_lock:
+            settings=load_settings()
+            if settings.get('remember_folder',True):
+                remember_destination(settings,path)
+                save_settings_to_file(settings)
+            state["current_download_path"] = path
+        return jsonify(status='success',path=path,folders=settings.get('recent_folders',[]))
     return jsonify({"status": "cancel", "path": state["current_download_path"] if state["current_download_path"] else "Lütfen Klasör Seçiniz..."})
 
 @app.route('/progress')
@@ -328,6 +453,18 @@ def get_info():
     except ValueError:
         return jsonify(status='error', message='Geçerli bir video bağlantısı girin.'), 400
 
+    if 'inspection_id' in data:
+        token=data['inspection_id']
+        if not isinstance(token,str) or len(token)!=32:
+            return jsonify(status='closed'),400
+        progress=site_browser.inspection_state(token,url)
+        if progress!='ready':return jsonify(status=progress)
+
+    with diagnostic_operation('desktop'):
+        return inspect_media_url(url)
+
+
+def inspect_media_url(url):
     try:
         from yt_dlp import YoutubeDL
         import os
@@ -348,8 +485,9 @@ def get_info():
             from services.secure_transport import attach_network_guard
             attach_network_guard(ydl)
             source_progress.set(url,'finding_player')
-            with source_operation(lambda code:source_progress.set(url,code),retain='preview'):
+            with source_operation(lambda code:source_progress.set(url,code),retain='preview',url=url):
                 info = extract_media_info(ydl, url)
+            diagnostic_method(info)
             source_progress.set(url,'ready')
             media_catalog.remember(url, info)
             title = info.get('title', 'Bilinmeyen Video')
@@ -374,23 +512,41 @@ def get_info():
             })
     except BrowserRequired as exc:
         source_progress.set(url,'waiting_server')
-        diagnostics.record('browser', url, 'interaction_required')
-        return jsonify(status='interaction_required', inspection_id=exc.token, message=str(exc))
+        site_browser.bind_inspection(exc.token,url)
+        diagnostics.record('browser', url, 'verification_required' if exc.verification else 'interaction_required')
+        message=ui_message('player_moved') if exc.player_moved else str(exc)
+        if exc.verification:message=ui_message('browser_verification')
+        return jsonify(status='interaction_required', inspection_id=exc.token,
+                       companion_candidate=not (exc.verification or exc.player_moved),
+                       watch_verification=exc.verification, message=message)
     except Exception as e:
         source_progress.set(url,'error')
         diagnostics.record('metadata', url, error=e)
-        from services.diagnostics import error_code
-        message='Video bilgisi alınamadı. Hata raporunu Ayarlar → Sorun giderme kayıtları bölümünden kopyalayabilirsin.' if state.get('current_lang')=='tr' else 'Could not read media information. Copy the report from Settings → Troubleshooting records.'
+        from services.diagnostics import ORIGINS, error_code
         code=error_code(e)
-        availability_messages={
-            'region_restricted': ('YouTube veya kaynak platform bu videoya bulunduğunuz ülke/bölgede erişimi kısıtlıyor. Bağlantıyı tarayıcıda kontrol edin.',
-                                  'The platform restricts this video in your country/region. Check the original page in your browser.'),
-            'video_unavailable': ('Kaynak platform videonun kullanılamadığını bildiriyor. Bağlantıyı tarayıcıda kontrol edin; video kaldırılmış, gizli veya bölgesel olarak kısıtlanmış olabilir.',
-                                  'The platform reports that the video is unavailable. Check the original page; it may be removed, private, or region-restricted.')
-        }
-        if code in availability_messages:
-            message=availability_messages[code][0 if state.get('current_lang')=='tr' else 1]
-        return jsonify(status='error', message=message,error_code=code)
+        key='error.'+code
+        if key not in message_catalog()['en']:key='media_info'
+        return jsonify(status='error',message=ui_message(key),error_code=code,
+                       companion_candidate=isinstance(e,NoPlayerFound) and code=='unsupported',
+                       diagnosis=ORIGINS.get(code,'unknown'))
+
+
+@app.post('/source/open')
+def open_source_page():
+    # Only an explicit click in the local UI can open the original public link.
+    if not update_request_allowed() or request.headers.get('Origin')!=request.host_url.rstrip('/'):
+        return jsonify(status='error',message_key='invalid_request'),403
+    data=request.get_json(silent=True)
+    url=data.get('url') if isinstance(data,dict) else None
+    from services.security_policy import public_link
+    if not public_link(url,resolve=True):
+        return jsonify(status='error',message_key='error.unsafe_link'),400
+    import webbrowser
+    try:
+        if webbrowser.open_new_tab(url):return jsonify(status='success')
+    except (OSError,webbrowser.Error):
+        pass
+    return jsonify(status='error',message_key='diagnosis.open_failed'),409
 
 
 @app.route('/diagnostics', methods=['POST'])
@@ -458,7 +614,18 @@ def download():
     if not isinstance(data, dict):
         return jsonify(status='error', message='Geçersiz indirme isteği.'), 400
     urls = data.get('urls')
-    if not state['current_download_path']:
+    destination = state['current_download_path']
+    if 'profile_name' in data:
+        profile = next((p for p in load_settings().get('profiles',[]) if p.get('name')==data['profile_name']),None)
+        if not profile or data.get('is_playlist') or not isinstance(urls,list) or len(urls)!=1:
+            return jsonify(status='error',message_key='invalid_settings'),400
+        destination = profile['path']
+        if not os.path.isdir(destination):
+            return jsonify(status='error',message_key='folder_missing'),409
+        data = dict(data, **profile)
+    if destination and destination in load_settings().get('recent_folders',[]) and (not os.path.isdir(destination) or not os.access(destination,os.W_OK)):
+        return jsonify(status='error',message_key='folder_missing'),409
+    if not destination:
         return jsonify(status='error', message=get_i18n('err_folder', state['current_lang'])), 400
     if not isinstance(urls, list) or not urls or len(urls) > 500:
         return jsonify(status='error', message='1–500 bağlantıdan oluşan bir liste gönderin.'), 400
@@ -472,14 +639,26 @@ def download():
     if kind not in ('audio', 'video') or (quality not in allowed and not source):
         return jsonify(status='error', message='Geçersiz format veya kalite.'), 400
     if source:
-        choices = media_catalog.lookup(urls[0]).get('video_qualities', [])
-        if len(urls) != 1 or data.get('is_playlist') or quality not in [choice['value'] for choice in choices]:
+        video_choices = media_catalog.lookup(urls[0]).get('video_qualities', [])
+        if len(urls) != 1 or data.get('is_playlist') or quality not in [choice['value'] for choice in video_choices]:
             return jsonify(status='error', message='Bu kalite yalnız incelenen tek video için kullanılabilir. Kalite listesini yenileyin.'), 400
     if not isinstance(data.get('is_playlist', False), bool) or not isinstance(data.get('embed_subs', False), bool):
         return jsonify(status='error', message='Geçersiz indirme seçenekleri.'), 400
     if 'speed_limit' in data:
         return jsonify(status='error', message='Toplam hız sınırını Ayarlar üzerinden kaydedin.'), 400
     options = {'format': kind, 'quality': quality, 'embed_subs': data.get('embed_subs', False)}
+    if 'command_id' in data:
+        if not isinstance(data['command_id'],str) or not re.fullmatch('[a-f0-9]{32}', data['command_id']):
+            return jsonify(status='error'),400
+        options['command_id'] = data['command_id']
+    if 'profile_name' in data:
+        options['profile_name'] = data['profile_name']
+    if 'scheduled_at' in data:
+        timestamp = data['scheduled_at']
+        if (type(timestamp) is not int or not time.time() < timestamp <= time.time()+366*86400
+                or 'live_record_minutes' in data or type(data.get('run_late',False)) is not bool):
+            return jsonify(status='error',message_key='invalid_settings'),400
+        options.update(scheduled_at=timestamp,run_late=data.get('run_late',False))
     try:
         from services.track_selection import normalize_tracks
         from services.media_quality import container_option
@@ -511,8 +690,22 @@ def download():
                 group = safe_playlist_name(entry.get('group'))
                 specs.append(dict(entry, path=str(os.path.join(state['current_download_path'], group)) if group else state['current_download_path']))
         else:
-            target = os.path.join(state['current_download_path'], 'Toplu_Indirmeler') if len(urls) > 1 else state['current_download_path']
+            target = os.path.join(destination, 'Toplu_Indirmeler') if len(urls) > 1 else destination
             specs = [dict(media_catalog.lookup(url), path=target) for url in urls]
+            if source:
+                choice = next(item for item in video_choices if item['value'] == quality)
+                sound = choice.get('language_sizes', {}).get(tracks['audio_language'])
+                specs[0]['total_bytes'] = (sound or choice).get('total_bytes')
+        from core.output_paths import organized_folder, output_name
+        names=data.get('names',{})
+        if not isinstance(names,dict) or not set(names).issubset(urls):
+            raise ValueError('Geçersiz dosya adları.')
+        for entry in specs:
+            if entry['url'] in names and not data.get('is_playlist'):
+                entry['custom_name']=output_name(names[entry['url']])
+        layout = load_settings().get('folder_layout','default')
+        for entry in specs:
+            entry['path'] = organized_folder(entry['path'],layout,entry.get('organization',{}))
         return prepare_download(specs, options, urls)
     except (ValueError, TypeError) as exc:
         return jsonify(status='error', message=str(exc)), 400
@@ -530,6 +723,8 @@ def safe_playlist_name(title):
 
 def start_specs(specs, options, source_urls):
     with operation_lock:
+        if options.get('command_id') and download_store.accepted_command(options['command_id']):
+            return jsonify(status='success'),202
         if app_updater.snapshot()['status'] == 'installing' or component_updater.snapshot()['status'] == 'downloading':
             return jsonify(status='error', message='Güncellemenin bitmesini bekleyin.'), 409
         settings = load_settings()
@@ -540,11 +735,13 @@ def start_specs(specs, options, source_urls):
 
 def prepare_download(specs, options, source_urls=()):
     duplicate_rows = []
+    pairs=[(entry.get('media_key') or entry['url'],entry['url']) for entry in specs]
+    matches=download_store.match_many(pairs,options)
     for entry in specs:
-        matches = download_store.duplicates(entry.get('media_key') or entry['url'], entry['url'], options)
-        entry['_duplicate'] = bool(matches)
-        if matches:
-            duplicate_rows.append({key: matches[0][key] for key in ('id','title','format','quality','path','completed_at')})
+        match=matches.get(entry['url'])
+        entry['_duplicate'] = bool(match)
+        if match:
+            duplicate_rows.append({key: match[key] for key in ('id','title','format','quality','path','completed_at')})
     if duplicate_rows:
         token = media_catalog.plan(specs, options, source_urls)
         return jsonify(status='duplicate', confirmation_token=token, duplicates=duplicate_rows,
@@ -648,6 +845,9 @@ def draft_queue():
                 raise ValueError('Geçersiz bağlantı.')
             clean.append({'url': url, 'title': str(entry.get('title') or 'Video')[:1000],
                           'thumbnail': str(entry.get('thumbnail') or '')[:4000]})
+            if entry.get('custom_name'):
+                from core.output_paths import output_name
+                clean[-1]['custom_name']=output_name(entry['custom_name'])
         download_store.save_drafts(clean)
         return jsonify(status='success')
     except Exception as exc:
@@ -681,9 +881,47 @@ def playlist_preview_status(token):
 def history():
     try:
         offset = max(0, int(request.args.get('offset', 0)))
-        return jsonify(download_store.history(request.args.get('q','')[:200], offset))
+        return jsonify(download_store.history(request.args.get('q','')[:200],offset,
+            kind=request.args.get('kind',''),days=int(request.args.get('days') or 0)))
     except Exception as exc:
         return jsonify(status='error', message='Geçmiş okunamadı: ' + str(exc)), 500
+
+
+@app.post('/history/existing')
+def existing_copies():
+    if not update_request_allowed():return jsonify(status='error'),403
+    data=request.get_json(silent=True)
+    urls=data.get('urls') if isinstance(data,dict) else None
+    if not isinstance(urls,list) or len(urls)>500 or not all(isinstance(url,str) for url in urls):
+        return jsonify(status='error'),400
+    from services.download_store import media_key
+    pairs=[]
+    for url in urls:
+        try:pairs.append((media_catalog.lookup(url).get('media_key') or media_key(url),url))
+        except ValueError:continue
+    return jsonify(copies=download_store.match_many(pairs))
+
+
+@app.post('/history/records')
+def history_records():
+    from datetime import datetime,timezone
+    if not update_request_allowed():return jsonify(status='error'),403
+    data=request.get_json(silent=True)
+    if not isinstance(data,dict):return jsonify(status='error'),400
+    with operation_lock:
+        action=data.get('action')
+        if action=='count':
+            until=datetime.now(timezone.utc).isoformat()
+            return jsonify(count=download_store.history(limit=0)['total'],until=until)
+        if action=='clear' and isinstance(data.get('until'),str):
+            return jsonify(download_store.remove_history(until=data['until']))
+        ids=data.get('ids')
+        if action=='remove' and isinstance(ids,list) and ids and all(isinstance(i,str) for i in ids):
+            return jsonify(download_store.remove_history(set(ids)))
+        if action=='undo':
+            try:return jsonify(count=download_store.undo_history(data.get('token')))
+            except ValueError:return jsonify(status='error'),409
+    return jsonify(status='error'),400
 
 
 @app.route('/history/<identity>/media')
@@ -863,12 +1101,16 @@ def browser_companion_action():
     try:
         action=data.get('action');browser=data.get('browser')
         if action=='prepare':result=companion_setup.prepare(browser,data.get('consent'))
+        elif action=='repair':
+            with operation_lock:
+                if media_download_active():return jsonify(status='error',code='busy'),409
+                result=companion_setup.repair()
         elif action=='browser':companion_setup.open_browser(browser);result=companion_setup.status()
         elif action=='folder':companion_setup.open_folder();result=companion_setup.status()
         else:raise ValueError('invalid_action')
         return jsonify(status='success',**result)
     except ValueError as error:
-        return jsonify(status='error',code=str(error) if str(error) in {'invalid_browser','consent_required','browser_missing','package_incomplete','manifest_conflict','prepare_first','invalid_action'} else 'setup_failed'),400
+        return jsonify(status='error',code=str(error) if str(error) in {'invalid_browser','consent_required','browser_missing','package_incomplete','manifest_conflict','prepare_first','invalid_action','busy','manual_setup','repair_failed'} else 'setup_failed'),400
     except (OSError,ImportError):return jsonify(status='error',code='setup_failed'),500
 
 if __name__ == '__main__':

@@ -156,13 +156,14 @@ def _copy_across_volume(path, target, after_create=None):
         if temporary.exists():temporary.unlink()
 
 
-def publish(path, destination, directory, before_publish=None, after_create=None):
+def publish(path, destination, directory, before_publish=None, after_create=None, name=None):
     from core.output_paths import reserve_output
     path = contained_file(path, directory)
     if os.name == 'nt':
         from services.windows_sandbox import restore_file_integrity
         restore_file_integrity(path)
-    lease = reserve_output(str(Path(destination) / path.stem))
+    from core.output_paths import safe_component
+    lease = reserve_output(str(Path(destination) / (safe_component(name) or path.stem)))
     try:
         target = Path(lease.base + path.suffix)
         if before_publish:before_publish(str(path),str(target))

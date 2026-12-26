@@ -2,7 +2,8 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('nod
 const nodes=new Map(),ready=[];
 const el=id=>{if(!nodes.has(id))nodes.set(id,{textContent:'',value:'',hidden:true,disabled:false,events:{},addEventListener(e,f){this.events[e]=f;},focus(){this.focused=true;},select(){this.selected=true;}});return nodes.get(id);};
 let fail=false,clipboardFail=false,copied='',request;
-const context=vm.createContext({currentLang:'tr',document:{getElementById:el,addEventListener:(_,fn)=>ready.push(fn)},
+let settingsOpened=false;
+const context=vm.createContext({currentLang:'tr',openSettings:()=>{settingsOpened=true},document:{getElementById:el,addEventListener:(_,fn)=>ready.push(fn)},
  fetch:async(url,options)=>{request={url,options};if(fail)throw new Error();return {ok:true,json:async()=>({status:'success',text:'<script>plain text</script>',count:1,available:true})};},
  navigator:{clipboard:{writeText:async text=>{if(clipboardFail)throw new Error();copied=text;}}}});
 require('./message_ui_helper.cjs')(context);
@@ -13,6 +14,12 @@ vm.runInContext(fs.readFileSync('src/static/diagnostics.js','utf8'),context);rea
  assert.equal(request.url,'/diagnostics');assert.equal(request.options.method,'POST');
  assert.equal(el('diagnosticsText').value,'<script>plain text</script>');
  assert.equal(el('diagnosticsCopy').disabled,false);
+ assert.equal(copied,'');
+ await vm.runInContext("openDiagnosticReport('https://example.com/video')",context);
+ assert.equal(settingsOpened,true);
+ assert.equal(JSON.parse(request.options.body).url,'https://example.com/video');
+ assert.equal(el('diagnosticsText').focused,true);
+ assert.equal(copied,'');
  await el('diagnosticsCopy').events.click();assert.equal(copied,el('diagnosticsText').value);
  clipboardFail=true;await el('diagnosticsCopy').events.click();assert.equal(el('diagnosticsText').selected,true);
  fail=true;await el('diagnosticsLoad').events.click();assert.equal(el('diagnosticsCopy').disabled,true);

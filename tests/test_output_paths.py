@@ -11,6 +11,16 @@ from core.output_paths import reserve_output
 
 
 class OutputPathTests(unittest.TestCase):
+    def test_templates_preserve_root_and_unicode(self):
+        from core.output_paths import organized_folder, safe_component
+        self.assertEqual(organized_folder('root','default',{}),'root')
+        self.assertEqual(organized_folder('root','series',{'series':'Example'}),'root')
+        self.assertEqual(safe_component('CON.mp4'),'_CON.mp4')
+        self.assertLessEqual(len(safe_component('🌙'*200).encode('utf-16-le')),144)
+        path = organized_folder('root','series',dict(series='İzmir',season_number=1,episode_number=2))
+        self.assertEqual(Path(path).parts, ('root','İzmir','S01','E02'))
+        self.assertEqual(Path(organized_folder('root','music',dict(artist='../escape'))).parent,Path('root'))
+
     def test_existing_other_format_and_intermediate_are_protected(self):
         with tempfile.TemporaryDirectory(dir=ROOT) as directory:
             base = Path(directory) / 'same [id]'

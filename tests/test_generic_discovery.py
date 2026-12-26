@@ -10,13 +10,15 @@ from urllib.request import Request
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'src'))
 from yt_dlp.utils import DownloadError
 from services.media_discovery import public_url, choose_media
-from services.generic_resolver import GenericResolver, apply_source_context, can_discover_after, generic_resolver
+from services.generic_resolver import GenericResolver, apply_source_context, can_discover_after, generic_resolver, announced_episode
 from services.site_resolver import extract_media_info, site_resolver
-from services.site_browser import BrowserRequired
+from services.site_browser import BrowserRequired, PageLoadError
 
 PAGE='https://cinema.example/watch/something'
 FRAME='https://player.example/e/123'
 STREAM='https://cdn.example/media/master.m3u8'
+EPISODE='https://www.hdfilmizle.to/dizi/synthetic-episode/sezon-1/bolum-1/'
+NEW_EPISODE=EPISODE.replace('.to/','.vip/')
 
 
 def observation(sources=None,**extra):
@@ -25,6 +27,14 @@ def observation(sources=None,**extra):
 
 
 class DiscoveryPolicyTests(unittest.TestCase):
+    def test_episode_notice_requires_exact_host_path_and_scheme(self):
+        self.assertEqual(announced_episode(EPISODE,NEW_EPISODE),NEW_EPISODE)
+        for target in (NEW_EPISODE+'?secret=1',NEW_EPISODE+'#fragment',NEW_EPISODE.replace('https:','http:'),
+                       NEW_EPISODE.replace('.vip/','.vip.other.example/'),NEW_EPISODE.replace('bolum-1','bolum-2'),
+                       'https://127.0.0.1/',None):
+            self.assertIsNone(announced_episode(EPISODE,target))
+        self.assertIsNone(announced_episode(EPISODE+'?session=x',NEW_EPISODE))
+        self.assertIsNone(announced_episode(NEW_EPISODE,EPISODE))
     def test_public_addresses_only(self):
         for url in ['https://cdn.example/master','http://player.example/video','https://8.8.8.8/a']:
             self.assertTrue(public_url(url))
@@ -40,6 +50,53 @@ class DiscoveryPolicyTests(unittest.TestCase):
         self.assertTrue(can_discover_after(PAGE,DownloadError('Unsupported URL: '+PAGE)))
         for message in ['DRM protected: no video formats','Login required','Network timeout','Private video','Sign in','copyright unsupported URL']:
             self.assertFalse(can_discover_after(PAGE,DownloadError(message)))
+
+    def test_interactive_verification_only_for_pages_with_a_browser(self):
+        error=DownloadError('HTTP Error 503: Cloudflare challenge')
+        with patch('services.extension_bridge.extension_bridge.available',return_value=False),patch('services.site_browser.site_browser.enabled',False):
+            self.assertFalse(can_discover_after(PAGE,error))
+            with patch('services.site_browser.site_browser.enabled',True):
+                self.assertTrue(can_discover_after(PAGE,DownloadError('[generic] Got HTTP Error 403 caused by Cloudflare anti-bot challenge')))
+                self.assertFalse(can_discover_after(STREAM,error))
+        with patch('services.extension_bridge.extension_bridge.available',return_value=True):
+            self.assertTrue(can_discover_after(PAGE,error))
+            self.assertFalse(can_discover_after(STREAM,error))
+            self.assertFalse(can_discover_after(PAGE,DownloadError('Login required: complete the CAPTCHA')))
+            self.assertFalse(can_discover_after(PAGE,DownloadError('HTTP Error 503: Service unavailable')))
+
+    def test_generic_page_reset_uses_available_browser_once(self):
+        reset=DownloadError("ERROR: [generic] bolum-1: Unable to download webpage: ConnectionResetError(10054, 'reset')")
+        with patch('services.extension_bridge.extension_bridge.available',return_value=False) as connected, \
+                patch('services.site_browser.site_browser.enabled',False), \
+                patch.object(generic_resolver,'pending',return_value=False), \
+                patch.object(generic_resolver,'extract',return_value={'id':'episode'}) as browser:
+            ydl=Mock()
+            ydl.extract_info.side_effect=reset
+            with self.assertRaises(DownloadError):extract_media_info(ydl,PAGE)
+            browser.assert_not_called()
+            connected.return_value=True
+            self.assertEqual(extract_media_info(ydl,PAGE,True)['id'],'episode')
+            browser.assert_called_once_with(ydl,PAGE,fresh=True)
+            for url in (STREAM+'?token=123',PAGE+'.mp4',PAGE+'.m4s','http://127.0.0.1/watch'):
+                self.assertFalse(can_discover_after(url,reset))
+            for text in ('[youtube] Unable to download webpage: ConnectionResetError',
+                         '[generic] Unable to download fragment: ConnectionResetError',
+                         'DRM '+str(reset),'Login required '+str(reset)):
+                self.assertFalse(can_discover_after(PAGE,DownloadError(text)))
+            connected.return_value=False
+            with patch('services.site_browser.site_browser.enabled',True):
+                self.assertTrue(can_discover_after(PAGE,reset))
+
+    def test_html5_templates_do_not_mask_real_player(self):
+        ydl=Mock()
+        with patch.object(generic_resolver,'pending',return_value=False),patch.object(generic_resolver,'extract',return_value={'id':'real'}) as fallback:
+            for template in ('${adData.video}','%24%7BadData.video%7D'):
+                info={'extractor':'html5','formats':[{'url':PAGE+'/'+template}]}
+                ydl.extract_info.return_value=info
+                self.assertEqual(extract_media_info(ydl,PAGE),{'id':'real'})
+                info['formats'].append({'url':STREAM})
+                self.assertEqual(extract_media_info(ydl,PAGE),info)
+            self.assertEqual(fallback.call_count,2)
 
     def test_native_success_never_opens_browser(self):
         ydl=Mock();ydl.extract_info.return_value={'id':'native'}
@@ -142,6 +199,240 @@ class GenericTraversalTests(unittest.TestCase):
         self.assertNotEqual(identity('https://first.example/watch?id=1'),identity('https://first.example/watch?id=2'))
         self.assertEqual(identity(PAGE),identity(PAGE+'?utm_source=share'))
 
+    def test_redirect_requires_host_change_and_no_result(self):
+        from services.site_browser import changed_page_host
+        from services.diagnostics import NavigationIssue
+        from services.extension_bridge import CompanionTimeout
+        self.assertFalse(changed_page_host('https://www.example.com/test','https://example.com/new'))
+        self.assertFalse(changed_page_host('https://www.hdfilmcehennemi.nl/test','https://www.hdfilmcehennemi.is/test'))
+        self.browser.enabled=True
+        self.browser.session=None
+        self.browser.discover.return_value={'url':'https://another.example/landing'}
+        for connected in (False,True):
+            with patch('services.extension_bridge.extension_bridge.available',return_value=connected),patch('services.extension_bridge.extension_bridge.resolve',side_effect=CompanionTimeout()):
+                with self.assertRaises(NavigationIssue) as caught:self.resolver.details(PAGE)
+                self.assertEqual(caught.exception.code,'page_redirect')
+        self.browser.discover.return_value={'url':'https://another.example/landing','sources':[STREAM]}
+        self.assertEqual(self.resolver.details(PAGE)['stream'],STREAM)
+
+    def test_missing_player_uses_typed_fallback(self):
+        from services.site_browser import NoPlayerFound
+        self.browser.enabled=True
+        self.browser.session=None
+        self.browser.discover.side_effect=NoPlayerFound('no player')
+        with patch('services.extension_bridge.extension_bridge.available',return_value=True),patch('services.extension_bridge.extension_bridge.resolve',return_value={'stream':STREAM}) as resolve:
+            self.assertEqual(self.resolver.details(PAGE)['stream'],STREAM)
+            resolve.assert_called_once_with(PAGE,automatic=True)
+
+    def test_foreign_browser_session_never_opens_extension(self):
+        self.browser.enabled=True
+        self.browser.session={'url':'https://other.example/','target':PAGE,'token':'other'}
+        self.browser.discover.side_effect=ValueError('busy')
+        with patch('services.extension_bridge.extension_bridge.resolve') as resolve:
+            with self.assertRaises(ValueError):self.resolver.details(PAGE)
+            resolve.assert_not_called()
+            self.browser.close.assert_not_called()
+
+    def test_active_adapter_window_is_not_replaced(self):
+        self.browser.enabled=True
+        for extra in ({'shown':True},{'evaluation_result':{'verification':True}}):
+            self.browser.session={'url':PAGE,'token':'open','discovery':False,**extra}
+            with patch('services.extension_bridge.extension_bridge.resolve') as resolve:
+                with self.assertRaises(BrowserRequired) as caught:self.resolver.details(PAGE)
+                self.assertEqual(caught.exception.verification,'evaluation_result' in extra)
+                resolve.assert_not_called()
+                self.browser.close.assert_not_called()
+                self.browser.discover.assert_not_called()
+
+    def test_supported_adapter_preserves_prompt_on_timeout(self):
+        self.browser.enabled=True
+        self.browser.session={'url':PAGE,'token':'open','discovery':False}
+        with patch('services.extension_bridge.extension_bridge.resolve',side_effect=ValueError('timeout')) as resolve:
+            with self.assertRaises(BrowserRequired) as caught:self.resolver.details(PAGE)
+            self.assertEqual(caught.exception.token,'open')
+            resolve.assert_called_once_with(PAGE,automatic=True)
+            self.browser.close.assert_not_called()
+
+    def test_no_browser_prompt_for_dead_player(self):
+        from services.site_browser import PlayerUnavailable
+        self.browser.enabled=True
+        self.browser.session=None
+        self.browser.discover.side_effect=PlayerUnavailable()
+        with patch('services.extension_bridge.extension_bridge.available',return_value=True),patch('services.extension_bridge.extension_bridge.resolve') as resolve:
+            with self.assertRaises(PlayerUnavailable):self.resolver.details(PAGE)
+            resolve.assert_not_called()
+        self.assertFalse(self.resolver.pending(PAGE))
+
+    def test_automatic_player_precedes_connected_companion(self):
+        self.browser.enabled=True
+        self.browser.session=None
+        self.browser.discover.return_value=observation([STREAM])
+        with patch('services.extension_bridge.extension_bridge.resolve') as resolve:
+            self.assertEqual(self.resolver.details(PAGE)['stream'],STREAM)
+            resolve.assert_not_called()
+
+    def test_setup_can_outlast_first_discovery_budget(self):
+        self.browser.enabled=True
+        self.browser.session=None
+        self.browser.discover.side_effect=BrowserRequired('token')
+        with patch('services.extension_bridge.extension_bridge.available',return_value=False):
+            with self.assertRaises(BrowserRequired):self.resolver.details(PAGE)
+        self.resolver.jobs[PAGE]['started']-=90
+        with patch('services.extension_bridge.extension_bridge.available',return_value=True),patch('services.extension_bridge.extension_bridge.resolve',return_value={'stream':STREAM}) as resolve:
+            self.assertEqual(self.resolver.details(PAGE)['stream'],STREAM)
+            resolve.assert_called_once_with(PAGE,automatic=True)
+            self.assertNotIn(PAGE,self.resolver.jobs)
+
+    def test_connected_companion_resolves_ambiguous_player_once(self):
+        self.browser.enabled=True
+        self.browser.session=None
+        self.browser.discover.side_effect=BrowserRequired('token')
+        with patch('services.extension_bridge.extension_bridge.available',return_value=True),patch('services.extension_bridge.extension_bridge.resolve',return_value={'stream':STREAM}) as resolve:
+            self.assertEqual(self.resolver.details(PAGE)['stream'],STREAM)
+            self.assertEqual(self.resolver.details(PAGE,fresh=True)['stream'],STREAM)
+            resolve.assert_called_once_with(PAGE,automatic=True)
+            self.browser.close.assert_called_once_with('token')
+
+    def test_verification_keeps_original_window_and_does_not_launch_extension(self):
+        self.browser.enabled=True
+        self.browser.session=None
+        self.browser.discover.side_effect=[BrowserRequired('token',verification=True),observation([STREAM])]
+        with patch('services.extension_bridge.extension_bridge.available',return_value=True),patch('services.extension_bridge.extension_bridge.resolve') as resolve:
+            with self.assertRaises(BrowserRequired):self.resolver.details(PAGE)
+            self.browser.session={'token':'token'}
+            self.assertEqual(self.resolver.details(PAGE)['stream'],STREAM)
+            resolve.assert_not_called()
+            self.browser.close.assert_not_called()
+
+    def test_moved_source_does_not_launch_another_copy(self):
+        self.browser.enabled=True
+        self.browser.session=None
+        self.browser.discover.side_effect=BrowserRequired('token',player_moved=True)
+        with patch('services.extension_bridge.extension_bridge.available',return_value=True),patch('services.extension_bridge.extension_bridge.resolve') as resolve:
+            with self.assertRaises(BrowserRequired):self.resolver.details(PAGE)
+            resolve.assert_not_called()
+
+    def test_network_failure_offers_only_original_page_to_companion(self):
+        self.browser.enabled=True
+        self.browser.session=None
+        self.browser.discover.side_effect=PageLoadError('Network error')
+        with patch('services.extension_bridge.extension_bridge.available',return_value=True),patch('services.extension_bridge.extension_bridge.resolve',return_value={'stream':STREAM}) as resolve:
+            self.assertEqual(self.resolver.details(PAGE)['stream'],STREAM)
+            resolve.assert_called_once_with(PAGE,automatic=True)
+
+    def test_migrated_episode_retries_with_verified_identity(self):
+        self.browser.enabled=True
+        self.browser.session=None
+        for failure in (BrowserRequired('current'), PageLoadError('Network error')):
+            resolver=GenericResolver(browser=self.browser)
+            prompt=BrowserRequired('old',player_moved=True)
+            prompt.notice=NEW_EPISODE
+            prompt.page_title='Example film'
+            reset=isinstance(failure,PageLoadError)
+            self.browser.discover.side_effect=[prompt,failure]+([PageLoadError('Network error')] if reset else [])
+            with patch('services.extension_bridge.extension_bridge.available',return_value=True),patch('services.extension_bridge.extension_bridge.resolve',return_value={'stream':STREAM}) as resolve:
+                self.assertEqual(resolver.details(EPISODE)['stream'],STREAM)
+                self.assertEqual(resolver.details(EPISODE,fresh=True)['stream'],STREAM)
+                resolve.assert_called_once_with(NEW_EPISODE.replace('.vip/','.live/') if reset else NEW_EPISODE,expected_title='Example film',original_url=EPISODE,automatic=True)
+                self.assertNotIn(EPISODE,resolver.jobs)
+                self.assertIn(EPISODE,resolver.cache)
+
+    def test_migrated_episode_never_retries_challenge_or_mismatch(self):
+        self.browser.enabled=True
+        self.browser.session=None
+        for failure in (BrowserRequired('new',verification=True),ValueError('DRM'),ValueError('wrong episode')):
+            prompt=BrowserRequired('old',player_moved=True)
+            prompt.notice=NEW_EPISODE
+            prompt.page_title='Example film'
+            self.browser.discover.side_effect=[prompt,failure]
+            with patch('services.extension_bridge.extension_bridge.available',return_value=True),patch('services.extension_bridge.extension_bridge.resolve') as resolve:
+                with self.assertRaises(ValueError):GenericResolver(browser=self.browser).details(EPISODE)
+                resolve.assert_not_called()
+
+    def test_announced_episode_network_failure_without_extension(self):
+        from services.site_browser import EpisodeConnectionError
+        prompt=BrowserRequired('old',player_moved=True)
+        prompt.notice=NEW_EPISODE
+        prompt.page_title='Example film'
+        self.browser.enabled=True
+        self.browser.session=None
+        self.browser.discover.side_effect=[prompt,PageLoadError('Network error'),PageLoadError('Network error')]
+        with patch('services.extension_bridge.extension_bridge.available',return_value=False):
+            with self.assertRaises(EpisodeConnectionError):
+                self.resolver.details(EPISODE)
+        self.assertNotIn(EPISODE,self.resolver.jobs)
+        self.assertNotIn(EPISODE,self.resolver.cache)
+
+    def test_dead_migrated_player_only_tries_bound_episode(self):
+        from services.site_browser import PlayerUnavailable
+        prompt=BrowserRequired('old',player_moved=True)
+        prompt.notice=NEW_EPISODE
+        prompt.page_title='Example film'
+        self.browser.enabled=True
+        self.browser.session=None
+        live=NEW_EPISODE.replace('.vip/','.live/')
+        for outcome in ({'stream':STREAM},ValueError('timeout'),ValueError('DOWNLOAD_PAUSED')):
+            resolver=GenericResolver(browser=self.browser)
+            self.browser.discover.side_effect=[prompt,PageLoadError('reset'),PlayerUnavailable()]
+            with patch('services.extension_bridge.extension_bridge.available',return_value=True),patch('services.extension_bridge.extension_bridge.resolve',side_effect=[outcome]) as resolve:
+                if isinstance(outcome,dict):
+                    self.assertEqual(resolver.details(EPISODE)['stream'],STREAM)
+                elif str(outcome)=='DOWNLOAD_PAUSED':
+                    with self.assertRaisesRegex(ValueError,'DOWNLOAD_PAUSED'):resolver.details(EPISODE)
+                else:
+                    with self.assertRaises(PlayerUnavailable):resolver.details(EPISODE)
+                resolve.assert_called_once_with(live,expected_title='Example film',original_url=EPISODE,automatic=True)
+                self.assertNotIn(EPISODE,resolver.jobs)
+
+    def test_announced_host_reset_recovers_permanent_destination_once(self):
+        prompt=BrowserRequired('old',player_moved=True)
+        prompt.notice=NEW_EPISODE
+        prompt.page_title='Example film'
+        self.browser.enabled=True
+        self.browser.session=None
+        live=NEW_EPISODE.replace('.vip/','.live/')
+        self.browser.discover.side_effect=[prompt,PageLoadError('reset'),observation([STREAM])|{'url':live}]
+        with patch('services.extension_bridge.extension_bridge.resolve') as resolve:
+            self.assertEqual(self.resolver.details(EPISODE)['stream'],STREAM)
+            resolve.assert_not_called()
+        self.browser.discover.assert_called_with(live,parent_url=None)
+        self.assertEqual(self.browser.discover.call_count,3)
+
+    def test_announced_episode_preserves_original_job_and_cache(self):
+        prompt=BrowserRequired('old',player_moved=True)
+        prompt.notice=NEW_EPISODE
+        prompt.page_title='Example film'
+        self.browser.discover.side_effect=[prompt,observation([STREAM])|{'url':NEW_EPISODE}]
+        result=self.resolver.details(EPISODE)
+        self.assertEqual(result['stream'],STREAM)
+        self.browser.discover.assert_called_with(NEW_EPISODE,parent_url=None)
+        self.browser.close.assert_called_once_with('old')
+        self.assertEqual(self.resolver.details(EPISODE,fresh=True),result)
+        self.assertEqual(self.browser.discover.call_count,2)
+
+    def test_announced_episode_follows_exact_live_document(self):
+        prompt=BrowserRequired('old',player_moved=True)
+        prompt.notice=NEW_EPISODE
+        prompt.page_title='Example film'
+        live=NEW_EPISODE.replace('.vip/','.live/')
+        self.browser.discover.side_effect=[prompt,observation([STREAM])|{'url':live}]
+        self.assertEqual(self.resolver.details(EPISODE)['stream'],STREAM)
+        self.browser.discover.assert_called_with(NEW_EPISODE,parent_url=None)
+        self.assertIsNone(announced_episode(EPISODE,live))
+
+    def test_announced_episode_rejects_other_title_redirect_preview_or_second_move(self):
+        prompt=BrowserRequired('old',player_moved=True)
+        prompt.notice=NEW_EPISODE
+        prompt.page_title='Example film'
+        for override in ({'title':'Other episode'},{'url':PAGE},{'content_scope':'preview'},{'sources':[]}):
+            self.browser.discover.side_effect=[prompt,observation([STREAM])|{'url':NEW_EPISODE,'_handoff_token':'test'}|override]
+            with self.assertRaisesRegex(ValueError,'aynı video'):
+                self.resolver.details(EPISODE)
+            self.browser.release_handoff.assert_called_with('test')
+            self.assertFalse(self.resolver.pending(EPISODE))
+        self.browser.discover.side_effect=[prompt,prompt]
+        with self.assertRaises(BrowserRequired):self.resolver.details(EPISODE)
+
     def test_nested_frames_keep_top_page_identity(self):
         nested='https://another-player.example/watch/xyz'
         self.browser.discover.side_effect=[observation(embeds_unused=True)|{'embeds':[{'url':FRAME,'area':1000}]},
@@ -175,6 +466,16 @@ class GenericTraversalTests(unittest.TestCase):
         self.assertTrue(self.resolver.pending(PAGE))
         self.assertEqual(self.resolver.details(PAGE)['stream'],STREAM)
         self.assertEqual([call.args[0] for call in self.browser.discover.call_args_list],[PAGE,FRAME,FRAME])
+
+    def test_closed_hls_preview_requires_new_player(self):
+        self.browser.discover.return_value=observation([STREAM],_handoff_token='token',source_types={STREAM:'hls'})
+        self.resolver.details(PAGE)
+        self.browser.adopt_handoff.return_value=True
+        self.resolver.details(PAGE,fresh=True)
+        self.assertEqual(self.browser.discover.call_count,1)
+        self.browser.adopt_handoff.return_value=None
+        self.resolver.details(PAGE,fresh=True)
+        self.assertEqual(self.browser.discover.call_count,2)
 
     def test_cache_and_fresh_resolution(self):
         now=[0];self.resolver.clock=lambda:now[0]

@@ -4,11 +4,57 @@ import re
 import json
 import math
 import hashlib
+from urllib.parse import urlsplit
 
 EMBEDDED={'EmbeddedMedia','FullHDFilmizlesene'}
 
 
-def forbidden(error):return bool(re.search(r'\b403\b',str(error)))
+def forbidden(error):
+    from services.diagnostics import error_code
+    return error_code(error) == 'access_denied' and (
+        getattr(error, 'code', None) == 403 or getattr(error, 'status', None) == 403
+        or getattr(getattr(error, 'response', None), 'status_code', None) == 403
+        or bool(re.search(r'\b403\b', re.sub(r'https?://\S+', '', str(error)))))
+
+
+def fragment_signature(part):
+    fragments = part.get('fragments')
+    if not isinstance(fragments, list) or not fragments or len(fragments) > 100000:
+        return None
+    digest = hashlib.sha256()
+    digest.update(json.dumps([part.get(k) for k in ('fragment_base_url','format_id',
+        'extra_param_to_segment_url','manifest_stream_number','initialization_url')],default=str).encode())
+    for fragment in fragments:
+        if not isinstance(fragment, dict) or not (fragment.get('url') or fragment.get('path')):
+            return None
+        fields = [fragment.get(k) for k in ('url','path','duration','range','byte_range','index',
+                  'fragment_index','start_time','discontinuity','decrypt_info')]
+        digest.update(json.dumps(fields, sort_keys=True, default=str).encode())
+    return digest.hexdigest()
+
+
+def manifest_identity(part):
+    # Only a changed manifest signature is acceptable. Segment and init URLs
+    # must be absolute and byte-for-byte identical in the ordered digest.
+    fragments = part.get('fragments')
+    if not isinstance(fragments, list) or not 2 <= len(fragments) <= 100000:
+        return None
+    for i, fragment in enumerate(fragments):
+        if not isinstance(fragment,dict) or not isinstance(fragment.get('url'),str):
+            return None
+        if not fragment['url'].startswith(('https://','http://')) or fragment.get('path'):
+            return None
+        if i or fragment.get('duration') is not None:
+            duration = fragment.get('duration')
+            if type(duration) not in (float,int) or not 0 < duration < 86400:
+                return None
+    url = part.get('url')
+    if not isinstance(url,str) or not url.startswith(('https://','http://')):
+        return None
+    parsed = urlsplit(url)
+    query = '&'.join(field for field in parsed.query.split('&')
+                     if field.partition('=')[0].lower() not in ('sig','signature','expires','token'))
+    return hashlib.sha256(parsed._replace(query=query).geturl().encode()).hexdigest()
 
 
 def same_media(before,after):
@@ -29,15 +75,58 @@ def source_checkpoint(info):
         'extractor_key':info.get('extractor_key'),
         'requested_formats':[{key:part.get(key) for key in keys} for part in parts],
         '_representations':[part.get('_representation') for part in parts],
+        '_fragments':[fragment_signature(part) for part in parts],
+        '_manifests':[manifest_identity(part) for part in parts],
         '_source_urls':[hashlib.sha256(part['url'].encode()).hexdigest() for part in parts if part.get('url')]}
 
 
 def can_resume_embedded(previous,info):
     current=source_checkpoint(info)
-    if not previous or not same_media(previous,info):return False
-    if previous.get('_source_urls') and previous['_source_urls']==current['_source_urls']:return True
+    if not isinstance(previous,dict) or not same_media(previous,info):return False
     before,after=previous.get('_representations'),current['_representations']
-    return bool(before and len(before)==len(after) and all(a and b and a==b and set(a)=={'resource','etag','size'} for a,b in zip(before,after)))
+    if not isinstance(before, list) or len(before) != len(after) or not after:
+        return False
+    if any(before) or any(after):
+        return all(isinstance(a, dict) and a == b and set(a) == {'resource','etag','size'}
+                   and type(a['size']) is int and a['size'] > 0
+                   and all(re.fullmatch('[a-f0-9]{64}', str(a[k])) for k in ('resource','etag'))
+                   for a,b in zip(before,after))
+    fragments = current['_fragments']
+    return (all(fragments) and previous.get('_fragments') == fragments
+            and len(current['_source_urls']) == len(after)
+            and (previous.get('_source_urls') == current['_source_urls']
+                 or (all(current['_manifests']) and previous.get('_manifests') == current['_manifests'])))
+
+
+def guard_resume(ydl, info):
+    """Check the transfer response too, since a resource can change after preflight."""
+    resources = {part['url']: part['_representation'] for part in info.get('requested_formats') or [info]
+                 if part.get('url') and part.get('_representation')}
+    if not resources:
+        return
+    original = getattr(ydl, '_resume_urlopen', ydl.urlopen)
+    ydl._resume_urlopen = original
+    def checked(request):
+        expected = resources.get(getattr(request, 'url', None))
+        if not expected:
+            return original(request)
+        try:
+            response = original(request)
+        except Exception as error:
+            if getattr(error, 'status', None) == 416:
+                raise ValueError('Kısmi dosya korundu. HTTP 416.') from error
+            raise
+        requested = re.fullmatch(r'bytes=(\d+)-(\d*)', request.headers.get('Range',''))
+        returned = re.fullmatch(r'bytes (\d+)-(\d+)/(\d+)', response.headers.get('Content-Range',''))
+        tag = hashlib.sha256(response.headers.get('ETag','').encode()).hexdigest()
+        if (response.status != 206 or not requested or not returned or requested[1] != returned[1]
+                or int(returned[1]) > int(returned[2])
+                or int(returned[3]) != expected['size'] or tag != expected['etag']
+                or int(returned[2]) != min(int(requested[2] or expected['size']), expected['size']-1)):
+            response.close()
+            raise ValueError('Kısmi dosya korundu. Kaynak aralığı doğrulanamadı.')
+        return response
+    ydl.urlopen = checked
 
 
 def template_has_partial(template):

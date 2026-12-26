@@ -25,10 +25,50 @@ class NativeFrames:
         self.response_keys={}
         self.body_requests=set()
         self.response_failures=[]
+        self.document_status={}
+        self.hls_bodies={}
         self.opaque_responses={}
         self.opaque_keys=set()
         self.opaque_body_requests=set()
         self.opaque_body_diagnostics=[]
+        self.initial_navigation=None
+        self.current_navigation=None
+        self.reset_page=None
+        self.failed_navigation=False
+
+    def _navigation_started(self,sender,args):
+        self.current_navigation=args.NavigationId
+        # Only the very first top-level navigation is initiated by Vidyum.
+        if self.initial_navigation is None:
+            self.initial_navigation=(args.NavigationId,str(args.Uri))
+        else:
+            self.initial_navigation=False
+        self.reset_page=None
+        self.failed_navigation=False
+
+    def _navigation_finished(self,sender,args):
+        if self.closed or args.NavigationId!=self.current_navigation:return
+        self.failed_navigation=not args.IsSuccess and str(args.WebErrorStatus) in (
+            'ConnectionReset','CannotConnect','HostNameNotResolved','Disconnected','Timeout','ConnectionAborted')
+        initial=self.initial_navigation
+        if not initial or args.NavigationId!=initial[0]:return
+        if not args.IsSuccess and str(args.WebErrorStatus) in ('ConnectionReset','ConnectionAborted'):
+            self.reset_page=initial[1]
+
+    def retry_reset(self,url):
+        # Assigning the same WebView2 Source a second time may do nothing.
+        # Navigate explicitly, only while the original failed page is current.
+        from System import Func,Object
+        def retry():
+            if self.closed or self.reset_page!=url:return False
+            self.reset_page=None
+            # Navigate queues NavigationStarting. Retire the old result now
+            # so the inspection loop cannot mistake it for a failed retry.
+            self.current_navigation=None
+            self.failed_navigation=False
+            self.control.CoreWebView2.Navigate(url)
+            return True
+        return self.control.Invoke(Func[Object](retry))
 
     def attach(self):
         try:
@@ -37,8 +77,9 @@ class NativeFrames:
             self.scheduler=self.window.native.browser.syncContextTaskScheduler
             def install():
                 core=self.control.CoreWebView2
-                from services.browser_security import install_browser_security
+                from services.browser_security import install_browser_security,inspection_style_script
                 self.security_handlers=install_browser_security(core,self.control)
+                self.style_registration=core.AddScriptToExecuteOnDocumentCreatedAsync(inspection_style_script())
                 # pywebview's first popup delegate launches the system browser
                 # before later handlers can mark the event handled. Remove it.
                 core.NewWindowRequested -= self.window.native.browser.on_new_window_request
@@ -46,6 +87,8 @@ class NativeFrames:
                 self.popup_handler=prevent_popup
                 core.NewWindowRequested += prevent_popup
                 core.FrameCreated += self._created
+                core.NavigationStarting += self._navigation_started
+                core.NavigationCompleted += self._navigation_finished
                 try:
                     from Microsoft.Web.WebView2.Core import CoreWebView2WebResourceContext,CoreWebView2WebResourceRequestSourceKinds
                     core.AddWebResourceRequestedFilter('*',CoreWebView2WebResourceContext.All,CoreWebView2WebResourceRequestSourceKinds.All)
@@ -150,10 +193,19 @@ class NativeFrames:
         from services.network_media import media_kind
         response=data.get('response') or {}
         url=response.get('url','');mime=response.get('mimeType','');status=response.get('status')
+        if data.get('type')=='Document' and url and isinstance(status,(int,float)):
+            with self.lock:
+                if not self.closed:
+                    key=url.split('#')[0]
+                    self.document_status.pop(key,None)
+                    self.document_status[key]=int(status)
+                    if len(self.document_status)>64:
+                        self.document_status.pop(next(iter(self.document_status)))
         if isinstance(status,(int,float)) and status>=400:
             from urllib.parse import urlsplit
             with self.lock:
                 if not self.closed:
+                    self.hls_bodies.pop(url,None)
                     self.response_failures.append({'host':urlsplit(url).hostname,'status':int(status),'type':data.get('type','')})
                     self.response_failures=self.response_failures[-24:]
         kind=media_kind(url,mime,status)
@@ -166,6 +218,7 @@ class NativeFrames:
         with self.lock:
             if self.closed:return
             if len(self.media_responses)>=40:self.media_responses.pop(next(iter(self.media_responses)))
+            self.hls_bodies.pop(url,None)
             if (kind=='hls' or opaque) and data.get('requestId'):
                 if len(self.response_keys)>=40:self.response_keys.pop(next(iter(self.response_keys)))
                 self.response_keys[(session,data['requestId'])]=url
@@ -200,7 +253,27 @@ class NativeFrames:
                 if content.lstrip(b'\xef\xbb\xbf \r\n\t').split(b'\n',1)[0].strip()!=b'#EXTM3U':return
                 if len(self.media_responses)>=40:self.media_responses.pop(next(iter(self.media_responses)))
                 self.media_responses[url]=dict(self.opaque_responses[url],mime='application/vnd.apple.mpegurl',body_hls=True)
+            if url in self.media_responses and self.media_responses[url].get('status')==200:
+                from services.hls_metadata import inspect_hls
+                try:
+                    evidence=inspect_hls(content)
+                except ValueError:
+                    return
+                if (len(self.hls_bodies)<6 and evidence['protection']=='clear'
+                        and (evidence['master'] or evidence['duration'])):
+                    self.hls_bodies[url]=content
             if links and url in self.media_responses:self.media_responses[url]['variants']=links
+
+    def hls_snapshot(self,root):
+        # Exact URLs from this player only. Never expose bodies in diagnostics.
+        with self.lock:
+            if self.closed or root not in self.hls_bodies:return {}
+            entry=self.media_responses.get(root,{})
+            urls=[root]+list(entry.get('variants') or [])
+            bodies={url:self.hls_bodies[url] for url in urls if url in self.hls_bodies
+                    and url in self.media_responses and self.media_responses[url].get('document')==entry.get('document')}
+            if not any(b'#EXT-X-ENDLIST' in body for body in bodies.values()):return {}
+            return bodies
 
     def network_candidates(self):
         with self.lock:
@@ -275,14 +348,16 @@ class NativeFrames:
         except Exception:
             return []
         with self.lock:
-            return [{'key':entry['key'],'parent':entry['parent'],'snapshot':entry['snapshot'],'navigation_urls':list(entry['navigation_urls'])}
+            return [{'key':entry['key'],'parent':entry['parent'],'snapshot':entry['snapshot'],
+                     'status':self.document_status.get((entry['snapshot'].get('url') or '').split('#')[0]),
+                     'navigation_urls':list(entry['navigation_urls'])}
                     for entry in self.frames.values() if entry['alive'] and entry['snapshot']]
 
     def close(self):
         self.closed=True
         self.active=False
         with self.lock:
-            self.frames.clear();self.requests.clear();self.request_ids.clear();self.extra_headers.clear();self.receivers.clear()
+            self.hls_bodies.clear();self.document_status.clear();self.frames.clear();self.requests.clear();self.request_ids.clear();self.extra_headers.clear();self.receivers.clear()
             self.media_responses.clear();self.request_documents.clear()
             self.worker_sessions.clear();self.response_keys.clear();self.body_requests.clear();self.response_failures.clear()
             self.opaque_responses.clear();self.opaque_keys.clear();self.opaque_body_requests.clear();self.opaque_body_diagnostics.clear()
@@ -324,6 +399,19 @@ def merge_frames(root,frames):
             if data.get('drm'):result['drm']=True
             if data.get('interaction'):result['interaction']=True
             if data.get('verification'):result['verification']=True
+            status=entry.get('status')
+            failed=status in (404,410,500,502,503,504) or (status is None and data.get('error_page'))
+            if (failed and parent is None and area>=60000 and frame.get('player_frame')
+                    and not any(data.get(k) for k in ('players','media','embeds','interaction','verification','drm','ad_pending','player_moved'))):
+                result.setdefault('broken_frames',[]).append(frame['url'])
+                if status is not None:
+                    result.setdefault('broken_status',{})[frame['url']]=status
+            if area>=60000 and data.get('player_moved'):
+                result['player_moved']=True
+                if parent is None:
+                    result.setdefault('moved_frames',[]).append(frame['url'])
+                    if document.startswith('https://vidrame.pro/') and data.get('notice'):
+                        result['episode_notice']=data['notice']
             for item in (data.get('players') or [])[:12]:
                 record=dict(item,area=min(float(item.get('area') or 0),area))
                 if record not in result['players']:result['players'].append(record)

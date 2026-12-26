@@ -15,8 +15,13 @@ m=p.parse('#EXTM3U\n#EXT-X-KEY:METHOD=SAMPLE-AES,KEYFORMAT="identity",URI="key"'
  let tick,onEncrypted;const messages=[];class Media{}
  const video=Object.assign(new Media(),{duration:120,paused:false,mediaKeys:{},currentSrc:'blob:test',getBoundingClientRect:()=>({width:320,height:180}),closest:()=>null});
  const doc={addEventListener:(name,f)=>{if(name==='encrypted')onEncrypted=f},querySelectorAll:()=>[video],title:'Test'};
- vm.runInNewContext(fs.readFileSync('browser-extension/content.js','utf8'),{WeakSet,HTMLMediaElement:Media,document:doc,getComputedStyle:()=>({visibility:'visible',display:'block'}),setInterval:f=>tick=f,chrome:{runtime:{sendMessage:async m=>{if(m.type==='tracked')return true;messages.push(m);return true;}}}});
+ vm.runInNewContext(fs.readFileSync('browser-extension/ad-style.js','utf8')+'\n'+fs.readFileSync('browser-extension/media-observer.js','utf8')+'\n'+fs.readFileSync('browser-extension/content.js','utf8'),{setTimeout:()=>1,clearTimeout:()=>{},WeakSet,HTMLMediaElement:Media,document:doc,getComputedStyle:()=>({visibility:'visible',display:'block'}),setInterval:f=>tick=f,chrome:{runtime:{sendMessage:async m=>{if(m.type==='tracked')return true;messages.push(m);return true;}}}});
  await tick();assert.equal(messages.at(-1).drm,false); // A CDM attached to a video is not alone proof of encrypted playback.
- onEncrypted({target:video});await tick();assert.equal(messages.at(-1).drm,true);
+ const preview={...video,currentSrc:'blob:preview',getBoundingClientRect:()=>({width:1024,height:720}),closest:s=>s.includes('teaser')?{}:null};
+ const smaller={...video,currentSrc:'blob:smaller',getBoundingClientRect:()=>({width:250,height:140})};
+ doc.querySelectorAll=()=>[preview,video,smaller];
+ const before=messages.length;
+ await tick();assert.equal(messages.length,before+1);assert.equal(messages.at(-1).source,'blob:test');
+ onEncrypted({type:'encrypted',target:video});await tick();assert.equal(messages.at(-1).drm,true);
  console.log('Verified HLS root selection, ad/cycle ambiguity, encryption classification and EME event checks passed');
 })().catch(e=>{console.error(e);process.exit(1)});

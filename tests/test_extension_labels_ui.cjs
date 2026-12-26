@@ -14,3 +14,33 @@ const imagePath='https://cdn.example/image.jpg';assert.equal(parse(text,imagePat
 const self=parse('#EXTM3U\n#EXT-X-STREAM-INF:RESOLUTION=1280x720\n'+base,base);assert.equal(self.variantCount,0);
 assert.equal(parse('#EXTM3U\n#EXT-X-STREAM-INF:RESOLUTION=1280x720\nhttps://user:pass@cdn.example/video',base).variantCount,0);
 console.log('HLS source labels: master/quality/audio/unknown, exact heights, CRLF/BOM, bounds and URL privacy checks passed');
+
+const {automatic,manifestLimit}=context.VDPSourceLabels;
+const movie={url:'https://cdn.example/movie',duration:7204};
+const ad={url:'https://cdn.example/ad',duration:30};
+const unknown={url:'https://cdn.example/other'};
+const movieMaster={url:base,role:'master',manifest:{tracks:[movie],protection:'clear'}};
+const adMaster={url:'https://cdn.example/ad-master',role:'master',manifest:{tracks:[ad]}};
+assert.equal(automatic([movie,ad],7200),movie);
+assert.equal(automatic([ad,adMaster,movieMaster,movie],7200),movieMaster);
+assert.equal(automatic([ad,unknown],7200),null);
+assert.equal(automatic([ad],7200),null);
+assert.equal(automatic([movie,unknown],7200),null);
+assert.equal(automatic([movie,{...unknown,duration:7200}],7200),null);
+assert.equal(automatic([movie,ad],null),null);
+assert.equal(automatic([{...movie,role:'audio'}],7200),null);
+assert.equal(automatic([{...movie,role:'subtitles'}],7200),null);
+assert.equal(automatic([movieMaster,{...movie,manifest:{protection:'drm'}}],7200),null);
+assert.equal(automatic([movie,{...ad,manifest:{protection:'unknown'}}],7200),null);
+assert.equal(automatic([movieMaster,{...unknown,manifest:{tracks:[movie]}},movie],7200),null);
+const long='#EXTM3U\n'+'#EXTINF:4,\nvideo-with-long-segment-name.ts\n'.repeat(1800)+'#EXT-X-ENDLIST\n';
+assert(long.length>65536);
+assert.equal(parse(long,base).duration,7200);
+assert.equal(parse(long.slice(0,-15),base).duration,null);
+assert.equal(parse(long+'x'.repeat(manifestLimit),base),null);
+console.log('Film duration, competing playlists, multi-quality, audio and long playlist checks passed');
+
+const detailed=describe({...candidates[0],manifest:m},0,'en',[{...candidates[1],duration:5401}]);
+assert.match(detailed.detail,/804p/);
+assert.match(detailed.detail,/1:30:01/);
+assert.match(describe(movie,0).detail,/2:00:04/);

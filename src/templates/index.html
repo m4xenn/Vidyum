@@ -293,7 +293,33 @@
             </div>
             <button class="add-btn" id="addBtn" onclick="addToQueue()" title="Sıraya Ekle" aria-label="Sıraya ekle"><i class="fa-solid fa-plus" id="addIcon" aria-hidden="true"></i><span id="addLabel">Ekle</span></button>
         </div>
-        <div id="linkPreview" class="link-preview" role="status" aria-live="polite" hidden><strong id="linkPreviewTitle"></strong><span id="linkPreviewMeta"></span></div>
+        <div id="pendingLinks" role="status"></div>
+        <div id="linkPreview" class="link-preview" role="status" aria-live="polite" hidden><img id="linkCover" hidden alt=""><strong id="linkPreviewTitle"></strong><span id="linkPreviewMeta"></span></div>
+        <section id="sourceDiagnosis" class="site-inspection" role="status" aria-live="polite" hidden>
+            <strong id="sourceDiagnosisTitle"></strong>
+            <p id="sourceDiagnosisDetail"></p>
+            <div>
+                <button type="button" id="sourceRetry" data-message="component.retry"></button>
+                <button type="button" id="sourceDiagnosticReport"></button>
+                <button type="button" id="sourceOpen" data-message="diagnosis.open"></button>
+            </div>
+        </section>
+        <section id="companionInfo" class="site-inspection" hidden>
+            <strong data-companion="infoTitle"></strong>
+            <p id="companionInfoText" role="status"></p>
+            <div>
+                <button type="button" id="companionReview" data-companion="review"></button>
+                <button type="button" id="companionLater" data-companion="skip"></button>
+            </div>
+        </section>
+        <section id="companionOffer" class="site-inspection" role="status" hidden>
+            <strong data-companion="title"></strong>
+            <p data-companion="offer"></p>
+            <div>
+                <button type="button" id="companionAccept" data-companion="install"></button>
+                <button type="button" id="companionSkip" data-companion="skip"></button>
+            </div>
+        </section>
         <div id="siteInspection" class="site-inspection" role="status" hidden>
             <p id="siteInspectionMessage"></p>
             <div><button type="button" id="siteInspectionShow">Tarayıcıda devam et</button><button type="button" id="siteInspectionRetry">Tekrar kontrol et</button><button type="button" id="siteInspectionCancel">İptal</button></div>
@@ -305,6 +331,7 @@
             <i class="fa-solid fa-chevron-right" style="font-size: 10px; color: var(--text-sub); margin: 0;"></i>
         </div>
 
+        <select id="recentFolders" class="settings-select" hidden></select>
         <div class="field-label" id="outputLabel">Çıktı tercihleri</div>
         <div class="options-grid" style="z-index: 20;">
             <div class="custom-select-wrapper" style="z-index: 10;">
@@ -348,6 +375,25 @@
             </label>
         </div>
 
+        <details class="job-options">
+            <summary><span data-message="profile.title"></span> · <span data-message="schedule.title"></span></summary>
+            <label><span data-message="profile.title"></span>
+                <select id="profileChoice" class="settings-select"><option value="" data-message="layout.default"></option></select>
+            </label>
+            <label><span data-message="profile.name"></span> <input id="profileName" maxlength="48"></label>
+            <button type="button" class="settings-action" id="saveProfile" data-message="profile.save"></button>
+            <label><span data-message="schedule.time"></span> <input type="datetime-local" id="scheduledAt"></label>
+            <label><input type="checkbox" id="runLate"> <span data-message="schedule.late"></span></label>
+        </details>
+        <output id="profileSummary" class="feature-muted" style="overflow-wrap:anywhere" hidden></output>
+        <div id="clipboardPrompt" class="site-inspection" hidden>
+            <strong data-message="clip.link"></strong>
+            <div>
+                <button id="clipDownload" data-message="clip.download" type="button"></button>
+                <button id="clipOptions" data-message="clip.options" type="button"></button>
+                <button id="clipDismiss" data-message="clip.dismiss" type="button"></button>
+            </div>
+        </div>
         <div id="trackChoices" hidden>
             <div class="options-grid" style="margin-top:10px">
                 <label><span id="audioLanguageLabel">Ses dili</span><select id="audioLanguage" style="width:100%;padding:10px;background:var(--bg-color,#10162b);color:inherit;border:1px solid #45516b;border-radius:10px"><option value="auto">Otomatik</option></select></label>
@@ -366,10 +412,16 @@
         <p class="studio-footnote" id="studioFootnote"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i><span>Dosyaların, seçtiğin klasörde.</span></p>
         </section>
         <aside class="queue-panel" aria-labelledby="queueTitle" tabindex="-1">
-            <div class="queue-heading"><div><span class="eyebrow" id="queueEyebrow">ÇALIŞMA ALANIN</span><h2 id="queueTitle">İndirme kuyruğu</h2></div><span id="queueCount" class="queue-count">0</span></div>
+            <div class="queue-heading"><div><span class="eyebrow" id="queueEyebrow">ÇALIŞMA ALANIN</span><h2 id="queueTitle">İndirme kuyruğu</h2></div><span id="queueCount" class="queue-count">0</span>
+                <button type="button" class="settings-action" id="clearQueue"><i class="fa-solid fa-trash-can"></i></button></div>
             <button type="button" class="queue-expand" id="queueExpand"><span></span><i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i></button>
             <div class="queue-tools" hidden>
                 <p id="queueViewDescription" class="feature-muted"></p>
+                <select id="queuePower" class="settings-select" hidden>
+                    <option value="" data-message="power.off"></option>
+                    <option value="sleep" data-message="power.sleep"></option>
+                    <option value="shutdown" data-message="power.shutdown"></option>
+                </select>
                 <div class="queue-controls">
                     <label class="queue-search"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><input type="search" id="queueSearch" autocomplete="off"></label>
                     <select id="queueFilter" class="settings-select">
@@ -387,6 +439,8 @@
             <div id="restoredQueueNotice" class="restore-notice" style="display:none"><span id="restoredQueueText"></span><button class="settings-action" onclick="resumeRestoredQueue()">Tümüne devam et</button></div>
             <p id="storageWarning" class="storage-warning" role="alert" style="display:none"></p>
             <p id="downloadSummary" class="download-summary" role="status" style="display:none"></p>
+            <div id="draftActions" hidden><label><input id="numberDrafts" type="checkbox"> <span data-lib-en="Number files">Dosyaları numaralandır</span></label></div>
+            <div id="batchBar" hidden><span id="batchText" role="status"></span><button class="settings-action" id="batchFolder" hidden></button><button class="settings-action" id="batchRetry" hidden></button></div>
             <div id="queueContainer" class="queue-container"></div>
             <div id="queueNoResults" class="queue-no-results" hidden><p id="queueNoResultsText"></p><button type="button" class="settings-action" id="queueResetFilters"></button></div>
             <div class="queue-empty" id="queueEmpty"><span class="empty-symbol" aria-hidden="true"><svg viewBox="0 0 48 48" fill="none"><rect x="10" y="9" width="28" height="30" rx="7" stroke="currentColor" stroke-width="1.5"/><path d="m21 19 8 5-8 5V19Z" fill="currentColor"/><path d="M17 5h14M17 43h14" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></span><h3 id="emptyTitle">Sıradaki favorin burada.</h3><p id="emptyDescription">Bir bağlantı eklediğinde indirmelerin<br>bu alanda görünecek.</p><span class="empty-hint">MP4 <span>·</span> MP3 <span>·</span> WAV <span>·</span> M4A</span></div>
@@ -433,6 +487,19 @@
             <section class="settings-group" aria-labelledby="settingsDownloads">
                 <h3 id="settingsDownloads">İndirmeler</h3>
                 <div class="settings-field">
+                    <label class="setting-label"><input type="checkbox" id="methodLearning"> <span data-message="methods.learn"></span></label>
+                    <label class="setting-label"><input type="checkbox" id="clipboardOptIn"> <span data-message="clip.enable"></span></label>
+                    <button type="button" class="settings-action" id="methodsClear" data-message="methods.clear"></button>
+                    <label class="setting-label"><input type="checkbox" id="rememberFolder" checked> <span id="rememberLabel"></span></label>
+                    <label for="folderLayout" class="setting-label" data-message="layout.title"></label>
+                    <select id="folderLayout" class="settings-select">
+                        <option value="default" data-message="layout.default"></option>
+                        <option value="film" data-message="layout.film"></option>
+                        <option value="series" data-message="layout.series"></option>
+                        <option value="channel" data-message="layout.channel"></option>
+                        <option value="music" data-message="layout.music"></option>
+                    </select>
+                    <output id="layoutExample" class="feature-muted" style="overflow-wrap:anywhere"></output>
                     <label for="settingMode" class="setting-label">İndirme yönetimi</label>
                     <select id="settingMode" class="settings-select" onchange="updateConcurrencyUI()">
                         <option value="auto">Otomatik (önerilen)</option>
@@ -487,12 +554,26 @@
                     <p data-companion="intro" class="feature-muted"></p>
                     <label for="companionBrowser" data-companion="browser" class="setting-label"></label>
                     <select id="companionBrowser" class="settings-select"><option value="brave">Brave</option><option value="chrome">Chrome</option><option value="edge">Edge</option></select>
+                    <div class="companion-health" id="companionHealth" hidden>
+                        <dl>
+                            <div><dt data-companion="bundled"></dt><dd id="companionBundled"></dd></div>
+                            <div><dt data-companion="disk"></dt><dd id="companionDisk"></dd></div>
+                            <div><dt data-companion="running"></dt><dd id="companionRunning"></dd></div>
+                        </dl>
+                        <p id="companionAdvice" role="status"></p>
+                        <button id="companionRepair" type="button" class="settings-action" data-companion="repairAction" hidden></button>
+                    </div>
                     <ol class="companion-steps">
                         <li><p data-companion-step="0"></p><label class="companion-consent"><input type="checkbox" id="companionConsent"><span data-companion="consent"></span></label><button id="companionPrepare" type="button" class="settings-action settings-action-primary" data-companion="prepare" disabled></button></li>
                         <li><p data-companion-step="1"></p><button id="companionOpen" type="button" class="settings-action" data-companion="open" disabled></button></li>
                         <li><p data-companion-step="2"></p><input id="companionFolderPath" class="settings-number" type="text" readonly aria-label="Extension folder"><div class="feature-actions"><button id="companionCopy" type="button" class="settings-action" data-companion="copy" disabled></button><button id="companionFolder" type="button" class="settings-action" data-companion="folder" disabled></button></div></li>
                         <li><p data-companion-step="3"></p><button id="companionCheck" type="button" class="settings-action" data-companion="check"></button></li>
                     </ol>
+                    <div id="companionPending" hidden>
+                        <p data-companion="resume" role="status"></p>
+                        <button type="button" class="settings-action" id="companionCancel" data-companion="stop"></button>
+                    </div>
+                    <p id="companionChecks" class="feature-muted"></p>
                     <p id="companionSetupStatus" class="app-update-status" role="status" aria-live="polite"></p><p data-companion="footnote" class="feature-muted"></p>
                 </details>
                 <details class="app-update-card" id="diagnosticsPanel">
@@ -511,6 +592,17 @@
 </section>
         <section id="historyView" class="history-section" aria-labelledby="historyTitle" tabindex="-1">
             <div class="history-heading"><h2 id="historyTitle">İndirme geçmişi</h2></div>
+            <div class="lib-filters">
+                <select id="historyKind" class="settings-select" onchange="loadHistory()">
+                    <option value="" data-lib-en="All formats">Tüm biçimler</option><option value="video">Video</option><option value="audio" data-lib-en="Music">Müzik</option>
+                </select>
+                <select id="historyDays" class="settings-select" onchange="loadHistory()">
+                    <option value="0" data-lib-en="All time">Tüm tarihler</option><option value="1" data-lib-en="Today">Bugün</option><option value="7" data-lib-en="Last 7 days">Son 7 gün</option><option value="30" data-lib-en="Last 30 days">Son 30 gün</option>
+                </select>
+                <button class="settings-action" id="removeChosen" disabled></button>
+                <button class="settings-action" data-lib-en="Clear all history" onclick="removeRecords()">Tüm geçmişi temizle</button>
+                <button class="settings-action" id="undoRemoval" hidden data-lib-en="Undo">Geri al</button>
+            </div>
             <input id="historySearch" class="settings-number" type="search" placeholder="Başlık veya bağlantıda ara..." aria-label="Geçmişte ara" oninput="searchHistory()">
             <p id="historyStatus" class="feature-muted" role="status" aria-live="polite"></p>
             <div id="historyEntries" class="feature-list"></div>
@@ -604,7 +696,7 @@
         </div>
     </div>
 
-    <script>const appMessageLocales={{ message_locales|tojson }}; const appMessageAliases={{ message_aliases|tojson }};</script>
+    <script>const diagnosisOrigins={{ diagnosis_origins|tojson }}; const appMessageLocales={{ message_locales|tojson }}; const appMessageAliases={{ message_aliases|tojson }};</script>
     <script src="{{ url_for('static', filename='messages.js') }}"></script>
     <script src="{{ url_for('static', filename='release-notes.js') }}"></script>
     <script>
@@ -891,6 +983,7 @@
             currentLang = langCode;
             try { localStorage.setItem('ytpro_lang', langCode); } catch (_) {}
             updateTexts();
+            if(typeof translateLibrary==='function')translateLibrary();
             fetch('/set-lang', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -1251,16 +1344,16 @@
             image.onerror = () => { image.onerror = null; image.src = '/static/media-placeholder.svg'; };
             image.src = source;
         }
+        let queueTemplate;
         function renderQueueItem(url, title, thumbnail, metadata = {}) {
             const container = document.getElementById('queueContainer');
             const existing = document.getElementById('queue-' + btoa(encodeURIComponent(url)).replace(/=/g, ''));
             if (existing) existing.remove();
-            const div = document.createElement('div');
-            div.className = 'queue-item';
-            div.id = 'queue-' + btoa(encodeURIComponent(url)).replace(/=/g, '');
-
-            div.innerHTML = `
-                <img class="queue-thumb" alt="">
+            if(!queueTemplate){
+                queueTemplate = document.createElement('div');
+                queueTemplate.className = 'queue-item';
+                queueTemplate.innerHTML = `
+                <img class="queue-thumb" loading="lazy" decoding="async" alt="">
                 <div class="queue-info">
                     <div class="queue-title"></div>
                     <div class="queue-meta"><span class="queue-url"></span><span class="q-format"></span><span class="q-estimate"></span></div>
@@ -1276,7 +1369,7 @@
                     <p class="q-error" hidden role="status"></p>
                 </div>
                 <div style="display: flex; gap: 8px;">
-                    <button class="queue-copy-error" hidden title="Hata ayrıntılarını kopyala" aria-label="Hata ayrıntılarını kopyala"><i class="fa-regular fa-copy"></i></button>
+                    <button class="queue-copy-error" hidden title="Raporu göster" aria-label="Raporu göster"><i class="fa-regular fa-file-lines"></i></button>
                     <button class="queue-pause" style="display: none; color: var(--text-sub); cursor: pointer; padding: 5px; transition: 0.3s; border: none; background: transparent; font-size: 14px;" title="Duraklat" aria-label="Duraklat">
                         <i class="fa-solid fa-pause"></i>
                     </button>
@@ -1287,7 +1380,10 @@
                         <i class="fa-solid fa-xmark"></i>
                     </button>
                 </div>
-            `;
+                `;
+            }
+            const div=queueTemplate.cloneNode(true);
+            div.id = 'queue-' + btoa(encodeURIComponent(url)).replace(/=/g, '');
             div.querySelector('.queue-title').textContent = title;
             div.querySelector('.queue-title').title = title;
             div.querySelector('.queue-url').textContent = queueSourceName(url);
@@ -1296,12 +1392,14 @@
             updateQueueThumbnail(image,thumbnail);
             div.querySelector('.q-estimate').textContent = metadata.total_bytes ? '≈ ' + formatBytes(metadata.total_bytes) : '';
             div.querySelector('.queue-pause').onclick = () => pauseItem(url);
-            div.querySelector('.queue-copy-error').onclick = () => copyDiagnosticReport(url);
+            div.querySelector('.queue-copy-error').onclick = () => openDiagnosticReport(url);
             div.querySelector('.queue-resume').onclick = () => resumeItem(url);
             div.querySelector('.queue-remove').onclick = () => removeFromQueue(url, div.id);
-            container.prepend(div);
+            if(draftItems.has(url))container.append(div);
+            else container.prepend(div);
+            if(typeof decorateDraft==='function' && draftItems.has(url))decorateDraft(div,url);
             if(typeof localizeQueueRow === 'function') localizeQueueRow(div);
-            updateDownloadButtonText();
+            if(!addingLinks)updateDownloadButtonText();
         }
 
         async function removeFromQueue(url, divId) {
@@ -1315,6 +1413,7 @@
             }
             downloadQueue = downloadQueue.filter(item => item !== url);
             draftItems.delete(url);
+            if(typeof paintNames==='function')paintNames();
             await saveDraftQueue();
             const div = document.getElementById(divId);
             if (div) div.remove();
@@ -1371,6 +1470,9 @@
                     this.classList.add("selected");
                     triggerText.innerText = opt.label;
                     hiddenInput.value = opt.value;
+                    if (opt.temporary_bytes) {
+                        updateQualityHint(appMessage('quality.temporary',{size:formatBytes(opt.temporary_bytes)}));
+                    } else updateQualityHint();
                     document.getElementById("qualitySelectDiv").classList.remove("open");
                     document.getElementById("qualityWrapper").style.zIndex = "9";
                 });
@@ -1394,6 +1496,7 @@
                 if (response.ok && data.status === 'success' && typeof data.path === 'string') {
                     document.getElementById('pathDisplay').innerText = data.path;
                     document.getElementById('pathDisplay').style.color = "var(--text-main)";
+                    if(typeof showRecent==='function')showRecent(data.folders);
                     showToast(translations[currentLang].tSuccess);
                     return true;
                 }
@@ -1482,9 +1585,9 @@
         let activeQueueURLs = new Set();
         let pollingInFlight = false;
 
-        function startProgressPolling() {
+        function startProgressPolling(immediate=true) {
             clearInterval(progressInterval);
-            pollDownloadProgress();
+            if(immediate)pollDownloadProgress();
             progressInterval = setInterval(pollDownloadProgress, 500);
         }
 
@@ -1502,24 +1605,32 @@
                 const warning = document.getElementById('storageWarning');
                 warning.style.display = data.storage_error ? 'block' : 'none';
                 warning.textContent = data.storage_error || '';
+                if(typeof batchProgress==='function')batchProgress(data);
                 const currentURLs = new Set((data.items || []).map(item => item.url));
                 managedQueueURLs.forEach(url => {
-                    if (!currentURLs.has(url)) {
+                    if (!currentURLs.has(url) && !draftItems.has(url)) {
                         const row = document.getElementById('queue-' + btoa(encodeURIComponent(url)).replace(/=/g, ''));
                         if (row) row.remove();
                     }
                 });
                 managedQueueURLs = currentURLs;
                 activeQueueURLs = new Set((data.items || []).filter(item => item.status !== 'finished').map(item => item.url));
-                (data.items || []).forEach(item => {
+                (data.items || []).forEach((item,position) => {
+                    if(item.status==='finished' && draftItems.has(item.url))return;
                     let row = document.getElementById('queue-' + btoa(encodeURIComponent(item.url)).replace(/=/g, ''));
                     if (!row) {
                         renderQueueItem(item.url, item.title || 'Video', item.thumbnail || '');
                         row = document.getElementById('queue-' + btoa(encodeURIComponent(item.url)).replace(/=/g, ''));
                     }
+                    if(typeof updateQueueOrder==='function')updateQueueOrder(row,item,position);
                     const snapshot=typeof queueSnapshotKey==='function'?queueSnapshotKey(item,currentLang):'';
                     if(snapshot && row.dataset.queueSnapshot===snapshot)return;
                     if(snapshot)row.dataset.queueSnapshot=snapshot;
+                    if(!row.dataset.status){
+                        row.querySelector('.draft-tools')?.remove();
+                        row.querySelector('.previous-copy')?.remove();
+                    }
+                    if(typeof bindOrder==='function')bindOrder(row,item);
                     row.querySelector('.queue-progress-wrapper').style.display = 'block';
                     row.querySelector('.q-fill').style.width = item.percent + '%';
                     row.querySelector('.q-percent').textContent = '%' + item.percent;
@@ -1562,6 +1673,7 @@
                     if (data.status === 'error') showToast(currentLang==='tr'?'İndirme tamamlanamadı. Ayrıntılar kuyruk satırında korunuyor.':'Download failed. Details are kept in the queue.', true);
                     resetUI();
                 }
+                return data.status;
             } catch (error) { console.error(error); }
             finally { pollingInFlight = false; }
         }
@@ -1597,6 +1709,19 @@
                 if (!response.ok) throw new Error('Ayarlar yüklenemedi.');
                 const data = await response.json();
                 document.getElementById('settingMode').value = data.concurrency_mode || 'auto';
+                document.getElementById('methodLearning').checked = data.method_learning === true;
+                document.getElementById('clipboardOptIn').checked = data.clipboard_opt_in === true;
+                if (typeof loadProfiles==='function') loadProfiles(data);
+                if(typeof showRecent==='function')loadFolders(data);
+                const layout = document.getElementById('folderLayout');
+                layout.value = data.folder_layout || 'default';
+                layout.onchange = () => {
+                    const example = {default:'Video.mp4', film:'Deniz (2026)/Deniz.mp4', series:'Deniz/S01/E02/Deniz.mp4',
+                        channel:'YouTube/Deniz/Video.mp4', music:'Deniz/Sabah.mp3'};
+                    document.getElementById('layoutExample').textContent =
+                        document.getElementById('pathDisplay').textContent + '/' + example[layout.value];
+                };
+                layout.onchange();
                 document.getElementById('settingConcurrent').value = data.concurrent_downloads || 3;
                 speedLimitInput = data.speed_limit_mbps || '0';
                 document.getElementById('settingSpeed').value = speedLimitInput;
@@ -1622,6 +1747,10 @@
         async function saveSettings() {
             const payload = {
                 concurrency_mode: document.getElementById('settingMode').value,
+                method_learning: document.getElementById('methodLearning').checked,
+                clipboard_opt_in: document.getElementById('clipboardOptIn').checked,
+                remember_folder: document.getElementById('rememberFolder').checked,
+                folder_layout: document.getElementById('folderLayout').value,
                 concurrent_downloads: document.getElementById('settingConcurrent').value,
                 speed_limit_mbps: document.getElementById('settingSpeed').value || '0',
                 transfer_mode:document.getElementById('settingTransfer').value,
@@ -1632,6 +1761,12 @@
                 const response = await fetch('/save-settings', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)});
                 const data = await response.json();
                 if (!response.ok) throw new Error(serverMessage(data) || 'Ayarlar kaydedilemedi.');
+                if(typeof showRecent==='function' && !payload.remember_folder)showRecent([]);
+                clipboardEnabled = payload.clipboard_opt_in;
+                if (!clipboardEnabled) {
+                    clipboardCandidate = '';
+                    document.getElementById('clipboardPrompt').hidden=true;
+                }
                 showToast(translations[currentLang].tSuccess);
             } catch (error) { showToast(error.message, true); }
         }
@@ -1678,15 +1813,18 @@
             return data;
         }
         function saveDraftQueue() {
-            const entries = downloadQueue.map(url => ({url, title:draftItems.get(url)?.title || 'Video', thumbnail:draftItems.get(url)?.thumbnail || ''}));
+            const entries = downloadQueue.map(url => ({url, title:draftItems.get(url)?.title || 'Video', thumbnail:draftItems.get(url)?.thumbnail || '',custom_name:draftItems.get(url)?.custom_name || ''}));
             draftSavePromise = draftSavePromise.catch(() => {}).then(() => postJSON('/queue/drafts',{items:entries})).catch(error => showToast(appMessage('drafts_failed'),true));
             return draftSavePromise;
         }
         async function initializeDownloads() {
-            await loadDownloadSettings();
-            await pollDownloadProgress();
+            let initialStatus;
             try {
-                const response = await fetch('/queue/drafts');
+                // Overlap local reads. Managed rows must be applied before drafts.
+                const [,status,response] = await Promise.all([
+                    loadDownloadSettings(), pollDownloadProgress(), fetch('/queue/drafts')
+                ]);
+                initialStatus=status;
                 if (!response.ok) throw new Error('Bekleyen bağlantılar okunamadı.');
                 const data = await response.json();
                 for (const entry of data.items || []) {
@@ -1696,7 +1834,11 @@
                     renderQueueItem(entry.url,entry.title,entry.thumbnail,entry);
                 }
             } catch (error) { showToast(error.message,true); }
-            startProgressPolling();
+            if(typeof syncDraftOrder==='function'){
+                syncDraftOrder();
+                checkCopies(downloadQueue);
+            }
+            if(!['finished_all','error','paused','idle'].includes(initialStatus))startProgressPolling(false);
             if (typeof refreshSourceQuality === "function") await refreshSourceQuality();
         }
         async function resumeRestoredQueue() {
@@ -1727,7 +1869,9 @@
                     const details = document.createElement('p');
                     details.className = 'feature-muted';
                     details.textContent = `${mediaDescription(item)}\n${item.path}`;
-                    row.append(title,details); list.append(row);
+                    row.append(title,details);
+                    if(typeof toolButton==='function')row.append(toolButton(libText('Klasörde göster','Show folder'),()=>historyAction(item.id,'folder')));
+                    list.append(row);
                 }
                 document.getElementById('duplicateSkip').disabled = false;
                 document.getElementById('duplicateAgain').disabled = false;
@@ -1736,6 +1880,8 @@
             }
             if (!['success','skipped'].includes(data.status)) throw new Error(serverMessage(data) || 'İşlem tamamlanamadı.');
             const accepted = new Set(pendingSubmissionURLs);
+            document.getElementById('scheduledAt').value='';
+            if (typeof clearQuickCommand==='function') clearQuickCommand();
             if (data.status === 'success') managedQueueURLs = new Set([...managedQueueURLs,...accepted]);
             downloadQueue = downloadQueue.filter(url => !accepted.has(url));
             accepted.forEach(url => {
@@ -1745,6 +1891,7 @@
                     if (row) row.remove();
                 }
             });
+            if(typeof paintNames==='function')paintNames();
             await saveDraftQueue();
             closeFeature('playlistModal'); closeFeature('duplicateModal');
             if (typeof refreshSourceQuality === 'function') await refreshSourceQuality();
@@ -1862,11 +2009,12 @@
             document.getElementById('historyStatus').textContent = typeof interfaceText==='function'?interfaceText('historyLoading'):'Geçmiş yükleniyor...';
             try {
                 const query = document.getElementById('historySearch').value;
-                const response = await fetch('/history?q=' + encodeURIComponent(query) + '&offset=' + historyOffset);
+                const response = await fetch('/history?q=' + encodeURIComponent(query) + '&offset=' + historyOffset + (typeof historyFilters==='function'?historyFilters():''));
                 const data = await response.json();
                 if (!response.ok) throw new Error(serverMessage(data) || 'Geçmiş okunamadı.');
                 if (requestId !== historyRequest) return;
                 if (!more) { if(typeof stopHistoryPreview==='function') stopHistoryPreview(); container.replaceChildren(); }
+                if(!more && typeof resetChosen==='function')resetChosen();
                 for (const entry of data.items || []) {
                     const row = document.createElement('div'); row.className = 'feature-row';
                     const title = document.createElement('strong'); title.className = 'feature-row-title'; title.textContent = entry.title;
@@ -1879,7 +2027,9 @@
                         button.onclick = () => historyAction(entry.id,action); actions.append(button);
                     }
                     if(typeof decorateRecordingHistory==='function')decorateRecordingHistory(actions,entry);
-                    row.append(title,details,actions); if(typeof decorateHistoryPreview==='function') decorateHistoryPreview(row,entry); container.append(row);
+                    row.append(title,details,actions);
+                    if(typeof historyControls==='function')historyControls(row,actions,entry);
+                    if(typeof decorateHistoryPreview==='function') decorateHistoryPreview(row,entry); container.append(row);
                 }
                 historyOffset += (data.items || []).length;
                 document.getElementById('historyStatus').textContent = data.total ? `${data.total} kayıt · ${historyOffset} gösteriliyor` : 'Henüz indirme kaydı yok.';
@@ -1901,9 +2051,17 @@
 
         async function startDownload() {
             if (downloadSubmitting || duplicateToken) return;
+            const profile = document.getElementById('profileChoice')?.value;
             if (typeof addingLinks !== 'undefined' && addingLinks) { showToast(appMessage('inspection_wait'),true); return; }
             if (!downloadQueue.length && document.getElementById('urlInput').value.trim()) await addToQueue();
+            if (!downloadQueue.length && typeof rememberCompanionIntent==='function' && rememberCompanionIntent(true)) return;
+            if (!downloadQueue.length && typeof siteInspection!=='undefined' && siteInspection?.addRequested &&
+                siteInspection.data.watch_verification && siteInspection.url===singleQualityURL()) {
+                siteInspection.downloadRequested=true;
+                return;
+            }
             if (!downloadQueue.length) { showToast(translations[currentLang].tErrQueue, true); return; }
+            if (profile !== document.getElementById('profileChoice')?.value) return;
             let tools={};
             try{if(typeof selectedDownloadTools==='function')tools=selectedDownloadTools();}catch(error){showToast(error.message,true);return;}
             const payload = {
@@ -1914,11 +2072,54 @@
                 embed_subs: document.getElementById('subCheck').checked,
                 ...selectedTracks()
             };
+            if(!payload.is_playlist && typeof draftNames==='function')payload.names=draftNames();
             pendingSubmissionURLs = payload.urls.slice();
+            if (profile) payload.profile_name = profile;
+            const date = document.getElementById('scheduledAt')?.value;
+            if (date) {
+                payload.scheduled_at = Math.floor(Date.parse(date)/1000);
+                payload.run_late = document.getElementById('runLate').checked;
+            }
+            if (typeof quickCommandId==='function') payload.command_id = quickCommandId(payload);
             if (payload.is_playlist) { await beginPlaylistSelection(payload); return; }
             await sendDownload(payload);
         }
     </script>
+    <dialog id="clearDialog" class="library-dialog">
+        <form method="dialog">
+            <label for="clearScope" data-lib-en="Clear queue">Kuyruğu temizle</label>
+            <select id="clearScope" class="settings-select">
+                <option value="all" data-lib-en="All removable items">Kaldırılabilir tüm öğeler</option>
+                <option value="finished" data-lib-en="Completed only">Yalnız tamamlananlar</option>
+                <option value="error" data-lib-en="Failed only">Yalnız başarısızlar</option>
+            </select>
+            <p id="clearDetails"></p>
+            <div class="feature-actions">
+                <button class="settings-action" value="cancel" autofocus data-lib-en="Cancel">Vazgeç</button>
+                <button class="settings-action settings-action-primary" value="yes" id="clearAccept" data-lib-en="Clear">Temizle</button>
+            </div>
+        </form>
+    </dialog>
+    <dialog id="libraryConfirm" class="library-dialog">
+        <form method="dialog"><p></p><div class="feature-actions">
+            <button class="settings-action" value="cancel" autofocus data-lib-en="Cancel">Vazgeç</button>
+            <button class="settings-action settings-action-primary" value="yes" id="confirmLibraryAction"></button>
+        </div></form>
+    </dialog>
+    <dialog id="renameDialog" class="library-dialog">
+        <form>
+            <label for="renameInput" data-lib-en="File name">Dosya adı</label>
+            <p id="originalName"></p>
+            <input class="settings-number" id="renameInput" required maxlength="72" autocomplete="off">
+            <div class="feature-actions">
+                <button type="button" class="settings-action" id="cleanName" data-lib-en="Clean title">Başlığı sadeleştir</button>
+                <button type="button" class="settings-action" id="restoreName" data-lib-en="Original">Orijinal</button>
+                <button type="button" class="settings-action" id="renameCancel" data-lib-en="Cancel">Vazgeç</button>
+                <button class="settings-action settings-action-primary" data-lib-en="Save">Kaydet</button>
+            </div>
+        </form>
+    </dialog>
+    <dialog id="powerCountdown"><p role="status"></p><button type="button" class="settings-action" data-message="clip.dismiss"></button></dialog>
     <div id="shutdownOverlay" class="shutdown-overlay" hidden role="alert" tabindex="-1"><p id="shutdownMessage"></p></div>
     <script src="{{ url_for('static', filename='recovery.js') }}"></script>
     <script src="{{ url_for('static', filename='interface-locales.js') }}"></script>
@@ -1926,6 +2127,7 @@
     <script src="{{ url_for('static', filename='site-inspection.js') }}"></script>
     <script src="{{ url_for('static', filename='source-progress.js') }}"></script>
     <script src="{{ url_for('static', filename='companion-setup.js') }}"></script>
+    <script src="{{ url_for('static', filename='quick-download.js') }}"></script>
     <script src="{{ url_for('static', filename='diagnostics.js') }}"></script>
     <script src="{{ url_for('static', filename='track-selection.js') }}"></script>
     <script src="{{ url_for('static', filename='download-tools.js') }}"></script>
@@ -1935,6 +2137,8 @@
     <script src="{{ url_for('static', filename='workspace.js') }}"></script>
     <script src="{{ url_for('static', filename='help.js') }}"></script>
     <script src="{{ url_for('static', filename='stability.js') }}"></script>
+    <script src="{{ url_for('static', filename='library-locales.js') }}"></script>
+    <script src="{{ url_for('static', filename='library-tools.js') }}"></script>
     <div id="recordingJoinDialog" class="recording-join-dialog" hidden role="dialog" aria-modal="true" aria-labelledby="recordingJoinTitle">
         <div><h3 id="recordingJoinTitle" data-message="session.join"></h3><p data-message="session.join_warning"></p>
         <button type="button" id="recordingJoinAccept" class="settings-action" data-message="session.join_accept"></button>

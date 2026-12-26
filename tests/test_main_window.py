@@ -14,11 +14,16 @@ class WindowTests(unittest.TestCase):
         webview.create_window.return_value.events.closed=MagicMock()
         webview.create_window.return_value.events.closing=MagicMock()
         webview.create_window.return_value.events.loaded=MagicMock()
-        application=SimpleNamespace(app=object(),download_manager=Mock(),ensure_download_state=Mock())
+        application=SimpleNamespace(app=object(),download_manager=MagicMock(),ensure_download_state=Mock(),
+                                    media_catalog=Mock(), operation_lock=MagicMock(),
+                                    app_updater=Mock(), component_updater=Mock())
         browser=Mock()
         with patch.dict(sys.modules,{'webview':webview,'app':application,'services.site_browser':SimpleNamespace(site_browser=browser)}):
             main._start_window()  # Lifecycle/mutex behavior has its own process tests.
         options=webview.create_window.call_args.kwargs
+        exposed = webview.create_window.return_value.expose.call_args.args
+        self.assertEqual([fn.__name__ for fn in exposed], ['arm_queue_action','poll_queue_action'])
+        self.assertIsNone(exposed[1](True))
         self.assertTrue(options['maximized'])
         self.assertTrue(options['resizable'])
         self.assertEqual(options['min_size'],(600,500))

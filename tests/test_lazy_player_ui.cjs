@@ -23,3 +23,18 @@ for(const options of [{label:'Download'},{label:'Verify'},{label:'Register'},{fr
  assert.equal(fixture(options),0,JSON.stringify(options));
 }
 console.log('17 lazy-player controls checks passed');
+function poster({count=1,target='/embed',ad=false,link=false,loaded=false,hidden=true,picture=true}={}){
+ let clicks=0;
+ const frame={getAttribute:key=>key==='src'?(loaded?'/watch':''):target,matches:()=>hidden,closest:()=>null};
+ const box={querySelectorAll:()=>Array(count).fill(frame)};
+ const cover={getBoundingClientRect:()=>({width:930,height:524}),closest:s=>s==='.player-container'?box:ad?{}:null,
+  querySelector:s=>s==='picture img'?picture:link,hasAttribute:()=>false,setAttribute(){},click(){clicks++}};
+ const doc={title:'Episode',baseURI:'https://example.com/watch',querySelectorAll:s=>s==='.player-container div.play-that-video'?[cover]:[]};
+ const window={document:doc,location:{href:doc.baseURI},getComputedStyle:()=>({display:'block',visibility:'visible'})};
+ vm.runInNewContext(script+'("https://example.com/watch")',{window,URL,Set});
+ return clicks;
+}
+assert.equal(poster(),1);
+for(const bad of [{count:0},{count:2},{ad:true},{link:true},{loaded:true},{hidden:false},{picture:false},
+ {target:''},{target:'javascript:void(0)'},{target:'https://challenges.cloudflare.com/test'}])assert.equal(poster(bad),0);
+console.log('11 hidden iframe poster checks passed');

@@ -44,6 +44,10 @@ class DownloadStore:
         self.path = Path(path) if path else folder / 'downloads.sqlite3'
         self.path = self.path.resolve()
         self.read_error = ''
+        import threading
+        self._undo_lock=threading.Lock()
+        self._expiry=None
+        self._undo=(None,0,[])
 
     @contextmanager
     def connection(self, write=False):
@@ -64,6 +68,7 @@ class DownloadStore:
                     size INTEGER, completed_at TEXT NOT NULL)''')
                 if 'track_options' not in {row[1] for row in connection.execute('PRAGMA table_info(history)')}:
                     connection.execute("ALTER TABLE history ADD COLUMN track_options TEXT NOT NULL DEFAULT '{}'")
+                connection.execute('CREATE INDEX IF NOT EXISTS history_url ON history(url)')
                 connection.execute('CREATE INDEX IF NOT EXISTS history_match ON history(media_key, format, quality, embed_subs)')
             yield connection
             if write:
@@ -84,6 +89,9 @@ class DownloadStore:
     def load_queue(self):
         return self._state('queue', [])
 
+    def accepted_command(self, identity):
+        return identity in self._state('accepted_commands', [])
+
     def load_drafts(self):
         return self._state('drafts', [])
 
@@ -96,6 +104,14 @@ class DownloadStore:
             raise ValueError(self.read_error)
         with self.connection(True) as connection:
             connection.execute('INSERT OR REPLACE INTO state VALUES (?,?)', ('queue', json.dumps(jobs)))
+            commands = {job.get('options',{}).get('command_id') for job in jobs if isinstance(job,dict)}
+            commands.discard(None)
+            if commands:
+                row = connection.execute("SELECT payload FROM state WHERE name='accepted_commands'").fetchone()
+                accepted = json.loads(row['payload']) if row else []
+                accepted.extend(sorted(commands.difference(accepted)))
+                connection.execute('INSERT OR REPLACE INTO state VALUES (?,?)',
+                                   ('accepted_commands', json.dumps(accepted[-2048:])))
             for record in completed:
                 connection.execute('''INSERT OR IGNORE INTO history
                     (id,media_key,url,title,thumbnail,format,quality,embed_subs,path,size,completed_at,track_options)
@@ -106,15 +122,79 @@ class DownloadStore:
                 drafts = [entry for entry in drafts if entry['url'] not in clear_drafts]
                 connection.execute('INSERT OR REPLACE INTO state VALUES (?,?)', ('drafts', json.dumps(drafts)))
 
-    def history(self, query='', offset=0, limit=50):
+    def remove_history(self, ids=None, until=None):
+        # Only database rows. Never resolve or open a path from a deleted record.
+        import time, uuid
+        with self.connection(write=True) as connection:
+            connection.execute('BEGIN IMMEDIATE')
+            if ids is None:
+                rows=connection.execute('SELECT * FROM history WHERE completed_at<=?',(until,)).fetchall()
+            else:
+                rows=[r for r in connection.execute('SELECT * FROM history') if r['id'] in ids]
+            connection.executemany('DELETE FROM history WHERE id=?',[(r['id'],) for r in rows])
+        token=uuid.uuid4().hex
+        self._undo=(token,time.monotonic()+15,rows)
+        import threading
+        def expire():
+            with self._undo_lock:
+                if self._undo[0]==token:self._undo=(None,0,[])
+        with self._undo_lock:
+            if self._expiry:self._expiry.cancel()
+            self._expiry=threading.Timer(15,expire)
+            self._expiry.daemon=True
+            self._expiry.start()
+        return {'count':len(rows),'token':token}
+
+    def undo_history(self,token):
+        import time
+        expected,expiry,rows=getattr(self,'_undo',(None,0,[]))
+        if not expected or expected!=token or time.monotonic()>expiry:
+            raise ValueError('Undo expired')
+        with self.connection(write=True) as connection:
+            if rows:
+                keys=rows[0].keys()
+                connection.executemany('INSERT OR IGNORE INTO history ('+','.join(keys)+') VALUES ('+','.join('?' for k in keys)+')',rows)
+        self._undo=(None,0,[])
+        return len(rows)
+
+    def history(self, query='', offset=0, limit=50, kind='', days=0):
         if not self.path.exists():
             return {'items': [], 'total': 0}
         with self.connection() as connection:
-            values = ('%' + query + '%', '%' + query + '%')
-            total = connection.execute('SELECT COUNT(*) FROM history WHERE title LIKE ? OR url LIKE ?', values).fetchone()[0]
-            rows = connection.execute('''SELECT * FROM history WHERE title LIKE ? OR url LIKE ?
-                ORDER BY completed_at DESC LIMIT ? OFFSET ?''', (*values, limit, offset)).fetchall()
-            return {'items': [self._public(row) for row in rows], 'total': total}
+            from datetime import timedelta
+            from services.history_search import fold,rank
+            where,values=[],[]
+            if kind in ('audio','video'):
+                where.append('format=?')
+                values.append(kind)
+            if days in (1,7,30):
+                since=datetime.now().replace(hour=0,minute=0,second=0,microsecond=0)-timedelta(days=days-1)
+                where.append('completed_at>=?')
+                values.append(since.astimezone(timezone.utc).isoformat())
+            clause=' FROM history'+(' WHERE '+' AND '.join(where) if where else '')
+            ordered=clause+' ORDER BY completed_at DESC,id'
+            query=fold(query.strip())
+            if query:
+                tokens=query.split()
+                # Scores have five levels. Preserve date order and keep only the
+                # first page candidates per level, even when every title matches.
+                buckets=[[] for _ in range(6)]
+                total=0
+                for row in connection.execute('SELECT id,title,url'+ordered,values):
+                    score=rank(row,query,tokens)
+                    if score:
+                        total+=1
+                        if len(buckets[score])<offset+limit:buckets[score].append(row['id'])
+                ids=[i for group in reversed(buckets) for i in group][offset:offset+limit]
+                rows=[]
+                if ids:
+                    sql='SELECT * FROM history WHERE id IN ('+','.join('?' for _ in ids)+')'
+                    by_id={r['id']:r for r in connection.execute(sql,ids)}
+                    rows=[by_id.get(i) for i in ids]
+            else:
+                total=connection.execute('SELECT COUNT(*)'+clause,values).fetchone()[0]
+                rows=connection.execute('SELECT *'+ordered+' LIMIT ? OFFSET ?',(*values,limit,offset)).fetchall()
+            return {'items':[self._public(row) for row in rows if row], 'total':total}
 
     def get_history(self, identity):
         if not self.path.exists():
@@ -153,6 +233,51 @@ class DownloadStore:
         record['embed_subs'] = bool(record['embed_subs'])
         return record
 
+    def match_many(self, pairs, options=None):
+        """Newest existing copy per URL. One read connection, bounded SQLite parameter count."""
+        if not pairs or not self.path.exists() or (options and options.get('live_record_minutes')):
+            return {}
+        from collections import defaultdict
+        matches={}
+        with self.connection() as connection:
+            for start in range(0,len(pairs),200):
+                group=pairs[start:start+200]
+                by_key=defaultdict(set)
+                urls=set()
+                for key,url in group:
+                    by_key[key].add(url)
+                    urls.add(url)
+                fields='*' if options else 'id,path,format,quality,media_key,url'
+                sql=(f'SELECT {fields} FROM history WHERE (media_key IN ('+
+                     ','.join('?' for _ in by_key)+') OR url IN ('+','.join('?' for _ in urls)+'))')
+                params=[*by_key,*urls]
+                if options:
+                    sql+=' AND format=? AND quality=? AND embed_subs=?'
+                    params.extend((options['format'],options['quality'],bool(options.get('embed_subs'))))
+                examined=defaultdict(int)
+                for row in connection.execute(sql+' ORDER BY completed_at DESC',params):
+                    candidates=by_key.get(row['media_key'],set())
+                    if row['url'] in urls:candidates=candidates|{row['url']}
+                    missing=[u for u in candidates if u not in matches and (options or examined[u]<10)]
+                    if not missing:continue
+                    if options:
+                        record=self._public(row)
+                        if not self._compatible(record,options):continue
+                    else:
+                        for url in missing:examined[url]+=1
+                        if not Path(row['path']).is_file():continue
+                        record={k:row[k] for k in ('id','format','quality')}
+                    for url in missing:matches[url]=record
+        return matches
+
+    @staticmethod
+    def _compatible(record,options):
+        return record['file_exists'] and all(record[key]==options.get(key,default)
+            for key,default in [('audio_language','auto'),('subtitle_language','all'),('video_container','mp4')])
+
+    def existing_copy(self,key,url):
+        return self.match_many([(key,url)]).get(url)
+
     def duplicates(self, key, url, options):
         if options.get('live_record_minutes'):return []
         if not self.path.exists():
@@ -161,9 +286,7 @@ class DownloadStore:
             rows = connection.execute('''SELECT * FROM history WHERE (media_key=? OR url=?)
                 AND format=? AND quality=? AND embed_subs=? ORDER BY completed_at DESC''',
                 (key, url, options['format'], options['quality'], bool(options.get('embed_subs')))).fetchall()
-            return [self._public(row) for row in rows if Path(row['path']).is_file() and not self._public(row)['recording_archive']
-                    and all(self._public(row)[key] == options.get(key, default)
-                            for key, default in [('audio_language', 'auto'), ('subtitle_language', 'all'),('video_container','mp4')])]
+            return [record for record in map(self._public,rows) if self._compatible(record,options)]
 
 
 def completion_record(job):

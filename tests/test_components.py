@@ -169,15 +169,41 @@ class ComponentTests(unittest.TestCase):
             if Path(source) == stage / 'ffprobe.exe' and Path(target) == self.folder / 'ffprobe.exe':
                 raise PermissionError('busy')
             return real_replace(source, target)
-        with patch.object(components, 'ffmpeg_version', return_value='new'), \
+        with patch.object(components, 'check_pair', return_value=True), \
+             patch.object(components, 'ffmpeg_version', return_value='new'), \
              patch.object(components.os, 'replace', side_effect=replace):
             with self.assertRaises(PermissionError):
                 self.updater._install_ffmpeg(package, stage)
         for name in ('ffmpeg.exe', 'ffprobe.exe'):
             self.assertEqual((self.folder / name).read_bytes(), b'MZold')
 
+    def test_restart_after_one_tool_replaced(self):
+        previous = self.folder / 'previous-pair'
+        previous.mkdir()
+        for name in components.TOOLS:
+            (previous / name).write_bytes(b'old-' + name.encode())
+            (self.folder / name).write_bytes((previous / name).read_bytes())
+        hashes = components.tool_hashes(previous)
+        self.updater._save_manifest({'ffmpeg':{'version':'latest','files':hashes}})
+        journal = self.folder / 'pending-pair.json'
+        journal.write_text(json.dumps(hashes))
+        (self.folder / 'ffmpeg.exe').write_bytes(b'new')
+        def verified(folder, expected):
+            return components.tool_hashes(folder) == expected
+        with patch.object(components, 'check_pair', side_effect=verified):
+            components.ComponentUpdater(self.folder)
+            components.ComponentUpdater(self.folder)
+        self.assertFalse(journal.exists())
+        self.assertEqual(components.tool_hashes(self.folder),hashes)
+
 
 class ComponentRouteTests(unittest.TestCase):
+    def test_real_pair_and_invalid_hash(self):
+        if not (components.BIN_DIR / 'ffmpeg.exe').is_file():
+            self.skipTest('Requires isolated FFmpeg tools')
+        self.assertTrue(components.check_pair(components.BIN_DIR))
+        self.assertFalse(components.check_pair(components.BIN_DIR, {'ffprobe.exe':'incorrect'}))
+
     def test_update_blocked_during_media(self):
         with patch.object(app, 'media_download_active', return_value=True), patch.object(app.component_updater, 'start_download') as start:
             self.assertEqual(app.app.test_client().post('/update-components', json={}).status_code, 409)

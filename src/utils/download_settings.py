@@ -12,7 +12,11 @@ def normalize_settings(data, strict=True):
     if not strict:
         # A single damaged field must not discard unrelated saved preferences.
         recovered=dict(data)
-        groups=[('concurrency_mode',),('transfer_mode',),('notification_mode',),
+        recovered['profiles'] = [p for p in data.get('profiles',[]) if isinstance(p,dict)
+            and isinstance(p.get('name'),str) and isinstance(p.get('path'),str)
+            and p.get('format') in ('video','audio') and isinstance(p.get('quality'),str)
+            ] if isinstance(data.get('profiles'),list) else []
+        groups=[('remember_folder',),('recent_folders',),('concurrency_mode',),('transfer_mode',),('notification_mode',),('folder_layout',),
                 ('concurrent_downloads',),('auto_compress',),('speed_limit_mbps','speed_limit'),('theme',)]
         for group in groups:
             selection={key:data[key] for key in group if key in data}
@@ -21,6 +25,13 @@ def normalize_settings(data, strict=True):
                 for key in group:recovered.pop(key,None)
         return normalize_settings(recovered)
     result = dict(DEFAULTS, **data)
+    recent = result.get('recent_folders',[])
+    if type(result.get('remember_folder',True)) is not bool or not isinstance(recent,list) or not all(isinstance(p,str) and '\0' not in p for p in recent):
+        raise ValueError('Geçersiz klasör tercihi.')
+    if 'recent_folders' in result:
+        result['recent_folders'] = recent[:5] if result.get('remember_folder',True) else []
+    if result.get('folder_layout','default') not in ('default','film','series','channel','music'):
+        raise ValueError('Geçersiz ayarlar.')
     if 'theme' in result and result['theme'] not in THEME_MODES:
         raise ValueError('Invalid theme preference.')
     if result['concurrency_mode'] not in ('auto', 'manual'):

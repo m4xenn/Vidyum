@@ -3,11 +3,28 @@ import types
 import unittest
 from unittest.mock import patch,Mock
 from services.security_policy import public_link
-from services.browser_security import navigation_allowed, install_browser_security
+from services.browser_security import navigation_allowed, install_browser_security, is_ad_host, same_player_site
 import app
 
 
 class SecurityBoundaryTests(unittest.TestCase):
+    def test_ad_filter_matches_only_exact_domains_and_children(self):
+        for url in ['https://DOUBLECLICK.NET./script','https://a.b.popads.net/banner','https://adservice.google.com/']:
+            self.assertTrue(is_ad_host(url))
+            self.assertFalse(navigation_allowed(url))
+        for url in ['https://notdoubleclick.net/movie','https://doubleclick.net.example.com/',
+                    'https://video.example.com/?next=popads.net','https://challenges.cloudflare.com/',
+                    'https://www.google.com/recaptcha/','https://cdn.example.com/media/ads/movie.m3u8']:
+            self.assertFalse(is_ad_host(url))
+            self.assertTrue(navigation_allowed(url))
+
+    def test_top_level_site_comparison(self):
+        page='https://www.movie.example.com/watch'
+        self.assertTrue(same_player_site(page,'https://movie.example.com/season'))
+        self.assertFalse(same_player_site(page,'https://movie.example.com.other.example/path'))
+        self.assertFalse(same_player_site(page,'http://movie.example.com/'))
+        self.assertFalse(same_player_site(page,'about:blank'))
+
     def test_malicious_destinations(self):
         for url in ('file:///C:/Windows/win.ini','javascript:alert(1)','data:text/html,hello','https://user:pass@example.com/',
                     'http://127.0.0.1/','http://127.1/','http://2130706433/','http://0x7f000001/',

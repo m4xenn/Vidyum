@@ -40,6 +40,7 @@ finally:
     m.close()
 """
 class RecoveryTransferTests(unittest.TestCase):
+ start_source=ROOT/'src'
  @classmethod
  def setUpClass(cls):
   cls.tools=Path(os.environ['APPDATA'])/'YoutubePro/bin'
@@ -77,7 +78,7 @@ class RecoveryTransferTests(unittest.TestCase):
  def run_case(self,name,kill):
   base=self.base/name;base.mkdir();log=(base/'child.log').open('w',encoding='utf-8')
   env=dict(os.environ,VIDEO_DOWNLOADER_DATA_DIR=str(base/'profile'),PYTHONIOENCODING='utf-8')
-  child=subprocess.Popen([sys.executable,'-u','-c',CHILD,str(ROOT/'src'),str(base),self.url,'start',str(self.tools)],stdout=log,stderr=subprocess.STDOUT,env=env)
+  child=subprocess.Popen([sys.executable,'-B','-u','-c',CHILD,str(self.start_source),str(base),self.url,'start',str(self.tools)],stdout=log,stderr=subprocess.STDOUT,env=env)
   try:
    deadline=time.monotonic()+20
    while True:
@@ -94,7 +95,7 @@ class RecoveryTransferTests(unittest.TestCase):
    before=len(self.ranges)
    resumed=subprocess.run([sys.executable,'-u','-c',CHILD,str(ROOT/'src'),str(base),self.url,'resume',str(self.tools)],stdout=log,stderr=subprocess.STDOUT,env=env,timeout=55)
    log.flush();self.assertEqual(resumed.returncode,0,(base/'child.log').read_text(encoding='utf-8',errors='replace'))
-   result=json.loads((base/'result.json').read_text());self.assertEqual(result['id'],record['id']);self.assertEqual(result['history'],1)
+   result=json.loads((base/'result.json').read_text());self.assertEqual(result['id'],record['id']);self.assertEqual(result['restored_id'],record['id']);self.assertEqual(result['history'],1)
    output=Path(result['output']);self.assertEqual(hashlib.sha256(output.read_bytes()).digest(),hashlib.sha256(self.body).digest())
    self.assertTrue(any(start>=offset for start in self.ranges[before:]),self.ranges[before:])
    self.assertEqual(len(list((base/'out').glob('*.mp4'))),1)

@@ -54,7 +54,37 @@ def _rate(value):
     except (ValueError,ZeroDivisionError):return None
 
 
+def verify_tracks(path, bin_dir, options):
+    from services.track_selection import normalize_tracks
+    tracks = normalize_tracks(options)
+    folder = Path(bin_dir)
+    probe = folder / ('ffprobe.exe' if (folder / 'ffprobe.exe').is_file() else 'ffprobe')
+    result = process.run([str(probe.absolute()), '-v', 'error', '-protocol_whitelist', 'file,pipe',
+                          '-show_entries', 'format=format_name:stream=codec_type:stream_tags=language',
+                          '-of', 'json', str(Path(path).absolute())], capture_output=True, timeout=15, check=True)
+    details = json.loads(result.stdout)
+    formats = set(details.get('format', {}).get('format_name', '').split(','))
+    container = Path(path).suffix.lower().lstrip('.')
+    expected = {'mkv': 'matroska', 'm4a': 'mov', 'mp4': 'mov', 'opus': 'ogg'}.get(container, container)
+    if expected not in formats:
+        raise QualityMismatch()
+    aliases = {'eng':'en','tur':'tr','fra':'fr','fre':'fr','spa':'es','deu':'de','ger':'de',
+               'por':'pt','rus':'ru','hin':'hi','jpn':'ja','zho':'zh','chi':'zh','ara':'ar','ita':'it'}
+    def language(value):
+        code = value.lower().replace('_','-').split('-')[0]
+        return aliases.get(code, code)
+    for kind, selected in [('audio', tracks['audio_language']), ('subtitle', tracks['subtitle_language'])]:
+        if selected in ('auto','all'):
+            continue
+        actual = [language(stream.get('tags', {}).get('language', 'und'))
+                  for stream in details['streams'] if stream.get('codec_type') == kind]
+        if not actual or (language(selected) not in actual and actual != ['und']):
+            raise QualityMismatch()
+
+
 def verify_quality(path,bin_dir,info,options):
+    if Path(path).is_file():
+        verify_tracks(path, bin_dir, options)
     expected=selected_profile(info)
     cap={'720p':720,'1080p':1080,'4k':2160,'8k':4320}.get(options.get('quality'))
     if cap:expected['height_cap']=cap

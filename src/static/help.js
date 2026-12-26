@@ -72,7 +72,7 @@ function renderGuide() {
  const article=document.getElementById('guideArticle');article.setAttribute('aria-labelledby','guide-tab-'+topic.id);article.replaceChildren();
  article.append(helpNode('h3','',data.title),helpNode('p','guide-intro',data.intro));
  const imageButton=helpNode('button','guide-screenshot');imageButton.type='button';imageButton.setAttribute('aria-label',copy.zoom+' · '+data.short);
- const image=helpNode('img');image.src=helpImage(topic);image.alt=data.short;image.loading='lazy';imageButton.append(image);
+ const image=helpNode('img');image.loading='lazy';image.src=helpImage(topic);image.alt=data.short;imageButton.append(image);
  imageButton.addEventListener('click',()=>{
   document.getElementById('guideImageTitle').textContent=data.short;
   const large=document.getElementById('guideImageFull');large.src=helpImage(topic);large.alt=data.short;
@@ -101,14 +101,13 @@ function updateHelpTexts() {
   const text=helpNode('div','welcome-slide-copy'),icon=helpNode('i','fa-solid '+topic.icon);icon.setAttribute('aria-hidden','true');
   text.append(icon,helpNode('h4','',data.title),helpNode('p','',data.intro));
   const hint=helpNode('p','welcome-hint',data.tip);text.append(hint);
-  const image=helpNode('img','welcome-image');image.src=helpImage(topic);image.alt=data.short;image.loading=index===0?'eager':'lazy';
+  const image=helpNode('img','welcome-image');image.loading=index===0&&!helpHasSeenWelcome()?'eager':'lazy';image.src=helpImage(topic);image.alt=data.short;
   slide.append(text,image);track.append(slide);
  });
  syncWelcome(welcomeIndex);renderGuide();
  if(document.getElementById('welcomeModal').style.display==='flex') goWelcome(welcomeIndex,true);
 }
 document.addEventListener('DOMContentLoaded',()=>{
- updateHelpTexts();
  new ResizeObserver(()=>document.getElementById('guideTopics').setAttribute('aria-orientation',matchMedia('(max-width:640px)').matches?'horizontal':'vertical')).observe(document.getElementById('guideTopics'));
  document.getElementById('replayWelcome').addEventListener('click',openWelcome);
  ['welcomeClose','welcomeSkip'].forEach(id=>document.getElementById(id).addEventListener('click',closeWelcome));

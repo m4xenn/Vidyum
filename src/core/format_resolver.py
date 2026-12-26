@@ -83,7 +83,12 @@ def get_ydl_opts(format_type, quality, save_path, speed_limit, embed_subs, progr
         if source:
             height, fps = source
             # Extractors may report 30000/1001 as 29.97002997 while the UI rounds it.
-            filters = f'[height={height}]' + (f'[fps<={fps + .001:g}]' if fps else '')
+            filters = f'[height={height}]' + (f'[fps>={fps - .001:.4f}][fps<={fps + .001:.4f}]' if fps else '')
+            parts = quality.split(':')
+            if len(parts) == 5:
+                filters += f'[vcodec={parts[3]}]'
+                if parts[4] != 'NA':
+                    filters += f'[dynamic_range={parts[4]}]'
             ydl_opts['format'] = f'bestvideo{filters}+bestaudio/best{filters}'
         elif quality == '8k': ydl_opts['format'] = 'bestvideo[height<=?4320]+bestaudio/best[height<=?4320]'
         elif quality == '4k': ydl_opts['format'] = 'bestvideo[height<=?2160]+bestaudio/best[height<=?2160]'
